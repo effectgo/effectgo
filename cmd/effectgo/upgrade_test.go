@@ -334,3 +334,31 @@ func readUpgradeFixture(t *testing.T, path string) string {
 	}
 	return string(data)
 }
+
+// TestUpgradeKeepsRuntimeRequireInPlace pins the go.mod diff of a same-path
+// upgrade to the version: the runtime stays in its own require block instead
+// of moving to the last one, which holds the indirect requirements.
+func TestUpgradeKeepsRuntimeRequireInPlace(t *testing.T) {
+	app := t.TempDir()
+	before := `module example.com/app
+
+go 1.26.0
+
+require (
+	github.com/effectgo/effectgo/rt v0.5.1
+	golang.org/x/sync v0.23.0
+)
+
+require golang.org/x/mod v0.41.0 // indirect
+`
+	writeUpgradeFixture(t, filepath.Join(app, "go.mod"), before)
+	writeUpgradeFixture(t, filepath.Join(app, "routes.go"), "package app\n\nimport _ \"github.com/effectgo/effectgo/rt/web\"\n")
+	files := []string{filepath.Join(app, "go.mod"), filepath.Join(app, "routes.go")}
+	if _, err := migrateUpgradeFiles(app, files, nil, "v0.5.2"); err != nil {
+		t.Fatal(err)
+	}
+	want := strings.Replace(before, "rt v0.5.1", "rt v0.5.2", 1)
+	if got := readUpgradeFixture(t, filepath.Join(app, "go.mod")); got != want {
+		t.Fatalf("go.mod changed beyond the runtime version:\n%s", got)
+	}
+}
