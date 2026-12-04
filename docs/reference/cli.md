@@ -24,6 +24,7 @@ The golangci-lint plugin is another integration; see [Editor integration](../gui
 | `effectgo sig ./...` | `Effect<A, E, R>` for every function | one line per function; exit 3 when it printed any (exit 3 is success here, see [Exit codes](#exit-codes)) |
 | `effectgo openapi [-merge spec.json \| -check spec.json] ./...` | error responses of each route | a fragment (JSON), a merged document (JSON), or a drift report (text) |
 | `effectgo ts [-o FILE] [-name NAME] ./...` | the routes of `rt/web` as a TypeScript client (effect/http-api, effect@4.0.4) | the file on stdout, or in `FILE`; a generation error exits 1 with its position |
+| `effectgo ts -batch FILE` | several clients from one load and one analysis | one file per line of `FILE`; see [ts](#ts) |
 | `effectgo http-gin [-json] [-all] [-mappers] [-fail-on=SEVERITY] [-fail-unresolved] [-coverage=json] ./...` | Gin responses against their error sets | text, or one JSON object per finding; optional machine-readable coverage on stderr |
 | `effectgo http-huma [-json] [-all] [-fail-on=SEVERITY] [-fail-unresolved] [-coverage=json] ./...` | Huma routes whose errors reach HTTP 500 | text, or one JSON object per finding; optional machine-readable coverage on stderr |
 | `effectgo http [-json] [-all] [-fail-on=SEVERITY] [-fail-unresolved] [-coverage=json] ./...` | both HTTP checks, one list | text, or one JSON object per finding; optional machine-readable coverage on stderr |
@@ -96,6 +97,17 @@ With neither `-merge` nor `-check`, the output is the fragment: `paths.<path>.<m
 |---|---|
 | `-o FILE` | write the file here (default: stdout) |
 | `-name NAME` | the API name passed to `HttpApi.make` (default: the last element of the module path) |
+| `-batch FILE` | generate every client listed in `FILE`; takes no `-o`, `-name` or package patterns |
+
+`FILE` lists one client per line: the API name, the output path and one or more package patterns, separated by spaces. Blank lines and lines starting with `#` are skipped. Output paths and patterns are relative to the working directory, and the output's directory must exist.
+
+```text
+# name   output                 patterns
+orders   web/api/orders.gen.ts  ./internal/orders
+server   web/api/server.gen.ts  ./cmd/server ./internal/health
+```
+
+Each file has the bytes that `effectgo ts -name NAME -o OUTPUT PATTERN...` writes for the same line. The packages of all lines are loaded and analyzed once, so clients that share dependencies cost about as much as the largest of them. A repeated name or output, or a line with fewer than three fields, is a usage error. If any client fails to load or generate, no file is written.
 
 The output is deterministic. A type that rt cannot describe, a recursive type, two types with one name, or two endpoints with one name in a group is a generation error: the generator writes nothing and lists each error with its position. The schema rules that have no TypeScript check become comments that say what the server checks. Exit 2 is a usage error.
 
