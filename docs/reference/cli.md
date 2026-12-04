@@ -107,7 +107,7 @@ orders   web/api/orders.gen.ts  ./internal/orders
 server   web/api/server.gen.ts  ./cmd/server ./internal/health
 ```
 
-Each file has the bytes that `effectgo ts -name NAME -o OUTPUT PATTERN...` writes for the same line. The packages of all lines are loaded and analyzed once, so clients that share dependencies cost about as much as the largest of them. A repeated name or output, or a line with fewer than three fields, is a usage error. If any client fails to load or generate, no file is written.
+Each file has the bytes that `effectgo ts -name NAME -o OUTPUT PATTERN...` writes for the same line. The packages of all lines are loaded and analyzed once, so the run costs about as much as one run over the union of their packages. A repeated name or output, or a line with fewer than three fields, is a usage error. If any client fails to load or generate, no file is written; a failed write can leave the files before it written.
 
 The output is deterministic. A type that rt cannot describe, a recursive type, two types with one name, or two endpoints with one name in a group is a generation error: the generator writes nothing and lists each error with its position. The schema rules that have no TypeScript check become comments that say what the server checks. Exit 2 is a usage error.
 

@@ -11,7 +11,8 @@ import (
 // TestTSBatchMatchesSeparateRuns pins the batch contract: one `ts -batch` run
 // writes, for every client, exactly the bytes a separate `ts -name -o` run for
 // the same packages writes. The groups overlap the way a real server does: one
-// client spans two packages, and one root imports another group's root.
+// client spans two packages, one root imports another group's root, and one
+// client spans two modules where one root imports the other.
 func TestTSBatchMatchesSeparateRuns(t *testing.T) {
 	bin := buildEffectgo(t)
 	dir := batchModule(t)
@@ -28,6 +29,7 @@ func TestTSBatchMatchesSeparateRuns(t *testing.T) {
 		{"users", []string{"./users"}},
 		{"both", []string{"./users", "./orders"}},
 		{"server", []string{"./server"}},
+		{"twomod", []string{"./users", "example.com/lib"}},
 	}
 	var manifest strings.Builder
 	manifest.WriteString("# name output patterns\n\n")
@@ -73,7 +75,9 @@ func TestTSBatchRejectsBadInput(t *testing.T) {
 		{"orders out.gen.ts ./orders\n", []string{"-o", "x.ts"}, 2, "-batch"},
 		{"orders out.gen.ts ./orders\n", []string{"-name", "x"}, 2, "-batch"},
 		{"orders out.gen.ts ./orders\n", []string{"./users"}, 2, "-batch"},
-		{"orders out.gen.ts ./orders\nmissing missing.gen.ts ./missing\n", nil, 1, ""},
+		{"orders out.gen.ts ./orders\nmissing missing.gen.ts ./missing\n", nil, 1, "missing"},
+		{"orders out.gen.ts ./orders\nbad other.gen.ts ./bad\n", nil, 1, "bad:"},
+		{"orders out.gen.ts ./orders\nusers ./out.gen.ts ./users\n", nil, 2, `output "./out.gen.ts" is listed twice`},
 	} {
 		writeFile(t, filepath.Join(dir, "clients.txt"), tc.manifest)
 		// Flags go before -batch, package patterns after it.
@@ -96,8 +100,9 @@ func TestTSBatchRejectsBadInput(t *testing.T) {
 	}
 }
 
-// batchModule writes a module with two route packages sharing a DTO package and
-// a server package that imports one of them and adds its own route.
+// batchModule writes a module with two route packages sharing a DTO package, a
+// server package that imports one of them and adds its own route, a package
+// whose route cannot be generated, and a second module that users imports.
 func batchModule(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
@@ -106,7 +111,25 @@ func batchModule(t *testing.T) string {
 		t.Fatal(err)
 	}
 	files := map[string]string{
-		"go.mod":     fmt.Sprintf("module example.com/batch\n\ngo 1.26.0\n\nrequire github.com/effectgo/effectgo/rt v0.0.0\nreplace github.com/effectgo/effectgo/rt => %s\n", filepath.ToSlash(runtimeDir)),
+		"go.mod":     fmt.Sprintf("module example.com/batch\n\ngo 1.26.0\n\nrequire github.com/effectgo/effectgo/rt v0.0.0\nreplace github.com/effectgo/effectgo/rt => %s\nrequire example.com/lib v0.0.0\nreplace example.com/lib => ./lib\n", filepath.ToSlash(runtimeDir)),
+		"lib/go.mod": "module example.com/lib\n\ngo 1.26.0\n",
+		"lib/lib.go": "package lib\n\nconst Greeting = \"hi\"\n",
+		"bad/routes.go": `package bad
+
+import (
+	"context"
+
+	"github.com/effectgo/effectgo/rt/web"
+)
+
+type Out struct {
+	C chan int ` + "`json:\"c\"`" + `
+}
+
+func Get(context.Context, web.NoInput) (Out, error) { return Out{}, nil }
+
+func Register(r *web.Router) { web.Get(r, "/bad", Get) }
+`,
 		"dto/dto.go": "package dto\n\ntype Order struct {\n\tID int64 `json:\"id\"`\n\tNote *string `json:\"note,omitempty\"`\n}\n\ntype User struct {\n\tName string `json:\"name\"`\n\tOrders []Order `json:\"orders\"`\n}\n",
 		"orders/routes.go": `package orders
 
@@ -131,10 +154,11 @@ import (
 	"context"
 
 	"example.com/batch/dto"
+	"example.com/lib"
 	"github.com/effectgo/effectgo/rt/web"
 )
 
-func Me(context.Context, web.NoInput) (dto.User, error) { return dto.User{}, nil }
+func Me(context.Context, web.NoInput) (dto.User, error) { return dto.User{Name: lib.Greeting}, nil }
 
 func Register(r *web.Router) { web.Get(r, "/me", Me) }
 `,

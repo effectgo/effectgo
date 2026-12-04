@@ -42,14 +42,16 @@ func Collect(dir string, patterns ...string) (Collected, error) {
 
 // CollectEach collects several package selections with one load and one
 // analysis. Its result i equals Collect(dir, sets[i]...): every set's root
-// packages are resolved first, in the order Collect sees them, and each result
-// is gathered from the analysis of exactly those roots.
+// packages are resolved first, and each result is gathered from the analysis
+// of exactly those roots. NeedImports makes go list order the roots by their
+// dependencies, as Collect's full load does; the module of a result is the
+// module of its first root.
 func CollectEach(dir string, sets [][]string) ([]Collected, error) {
 	roots := make([][]string, len(sets))
 	var all []string
 	seen := map[string]bool{}
 	for i, set := range sets {
-		pkgs, err := packages.Load(&packages.Config{Mode: packages.NeedName, Dir: dir}, set...)
+		pkgs, err := packages.Load(&packages.Config{Mode: packages.NeedName | packages.NeedImports, Dir: dir}, set...)
 		if err != nil {
 			return nil, err
 		}

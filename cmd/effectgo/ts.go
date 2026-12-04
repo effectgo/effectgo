@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"os"
 	"path"
+	"path/filepath"
 	"strings"
 
 	"github.com/effectgo/effectgo/tsgen"
@@ -98,10 +99,10 @@ func readBatch(file string) ([]batchClient, error) {
 		if names[c.name] {
 			return nil, fmt.Errorf("%s line %d: client %q is listed twice", file, i+1, c.name)
 		}
-		if outputs[c.output] {
+		if outputs[filepath.Clean(c.output)] {
 			return nil, fmt.Errorf("%s line %d: output %q is listed twice", file, i+1, c.output)
 		}
-		names[c.name], outputs[c.output] = true, true
+		names[c.name], outputs[filepath.Clean(c.output)] = true, true
 		clients = append(clients, c)
 	}
 	if len(clients) == 0 {
@@ -112,7 +113,8 @@ func readBatch(file string) ([]batchClient, error) {
 
 // runTSBatch generates every client of the file from one load and one analysis.
 // Each file has the bytes a separate `ts -name NAME -o OUTPUT PATTERN...` writes.
-// Nothing is written unless every client generates.
+// Nothing is written unless every client generates; a failed write can leave
+// the files before it written.
 func runTSBatch(file string) int {
 	clients, err := readBatch(file)
 	if err != nil {
