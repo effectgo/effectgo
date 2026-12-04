@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.5.3 - 2026-12-04
 
 - `effectgo upgrade` updates an unrenamed effectgo requirement in place. The runtime no longer moves into the last `require` block, the one with the indirect requirements (#30).
 
