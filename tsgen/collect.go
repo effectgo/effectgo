@@ -37,7 +37,71 @@ func Collect(dir string, patterns ...string) (Collected, error) {
 	if err != nil {
 		return c, err
 	}
+	return c.gather(graph.Roots)
+}
+
+// CollectEach collects several package selections with one load and one
+// analysis. Its result i equals Collect(dir, sets[i]...): every set's root
+// packages are resolved first, and each result is gathered from the analysis
+// of exactly those roots. NeedImports makes go list order the roots by their
+// dependencies, as Collect's full load does; the module of a result is the
+// module of its first root.
+func CollectEach(dir string, sets [][]string) ([]Collected, error) {
+	roots := make([][]string, len(sets))
+	var all []string
+	seen := map[string]bool{}
+	for i, set := range sets {
+		pkgs, err := packages.Load(&packages.Config{Mode: packages.NeedName | packages.NeedImports, Dir: dir}, set...)
+		if err != nil {
+			return nil, err
+		}
+		if packages.PrintErrors(pkgs) > 0 {
+			return nil, fmt.Errorf("the packages do not load")
+		}
+		for _, p := range pkgs {
+			roots[i] = append(roots[i], p.PkgPath)
+			if !seen[p.PkgPath] {
+				seen[p.PkgPath] = true
+				all = append(all, p.PkgPath)
+			}
+		}
+	}
+	cfg := &packages.Config{Mode: packages.LoadAllSyntax | packages.NeedModule, Dir: dir}
+	pkgs, err := packages.Load(cfg, all...)
+	if err != nil {
+		return nil, err
+	}
+	if packages.PrintErrors(pkgs) > 0 {
+		return nil, fmt.Errorf("the packages do not load")
+	}
+	graph, err := checker.Analyze([]*analysis.Analyzer{Analyzer}, pkgs, nil)
+	if err != nil {
+		return nil, err
+	}
+	byPath := map[string]*checker.Action{}
 	for _, act := range graph.Roots {
+		byPath[act.Package.PkgPath] = act
+	}
+	out := make([]Collected, len(sets))
+	for i, set := range sets {
+		var c Collected
+		if c.patterns, err = portablePatterns(dir, set); err != nil {
+			return nil, err
+		}
+		acts := make([]*checker.Action, len(roots[i]))
+		for j, path := range roots[i] {
+			acts[j] = byPath[path]
+		}
+		if out[i], err = c.gather(acts); err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
+}
+
+// gather reads the analysis of the root packages, in order, into c.
+func (c Collected) gather(roots []*checker.Action) (Collected, error) {
+	for _, act := range roots {
 		if act.Err != nil {
 			return c, fmt.Errorf("%s: %v", act.Package.PkgPath, act.Err)
 		}

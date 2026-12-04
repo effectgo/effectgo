@@ -10,3 +10,6 @@ site/.lint-docs/
 
 # cf CLI caches account info here; never commit it.
 .cloudflare/
+
+# Python bytecode from running scripts/*.py.
+__pycache__/
