@@ -423,10 +423,14 @@ func migrateUpgradeFiles(app string, files []string, renames []moduleRename, tag
 		}
 		for _, require := range slices.Clone(mod.Require) {
 			next := renamedUpgradePath(require.Mod.Path, renames)
-			if next != require.Mod.Path || next == publicRuntimeModule || next == "github.com/effectgo/effectgo" {
+			if next != require.Mod.Path {
 				if err := mod.DropRequire(require.Mod.Path); err != nil {
 					return nil, err
 				}
+			}
+			if next != require.Mod.Path || next == publicRuntimeModule || next == "github.com/effectgo/effectgo" {
+				// AddRequire updates an existing line in place, so an unrenamed
+				// requirement keeps its block.
 				if err := mod.AddRequire(next, tag); err != nil {
 					return nil, err
 				}

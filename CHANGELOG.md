@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- `effectgo upgrade` updates an unrenamed effectgo requirement in place. The runtime no longer moves into the last `require` block, the one with the indirect requirements (#30).
+
 ## 0.5.2 - 2026-12-04
 
 - Add `effectgo ts -batch FILE` to generate several clients from one package load and one analysis. Each file is byte-identical to a separate `ts -name -o` run; on a 17-client application that shares most dependencies, generation dropped from 240 s to 23 s.
