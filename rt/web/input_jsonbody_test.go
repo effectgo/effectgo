@@ -138,6 +138,8 @@ type legacyEOFJSONInput struct {
 func (*legacyEOFJSONInput) UnmarshalJSON([]byte) error { return io.EOF }
 
 func TestLegacyJSONBodyEmptyDoesNotSuppressCustomEOF(t *testing.T) {
+	// Go 1.27's encoding/json reports the decoder's io.EOF as an unexpected end of input.
+	want := json.Unmarshal([]byte(`{}`), new(legacyEOFJSONInput)).Error()
 	for _, exact := range []bool{false, true} {
 		plan, err := newInputPlan[legacyEOFJSONInput](http.MethodPost, "/", true)
 		if err != nil {
@@ -147,8 +149,8 @@ func TestLegacyJSONBodyEmptyDoesNotSuppressCustomEOF(t *testing.T) {
 		req := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(`{}`))
 		_, err = plan.decode(httptest.NewRecorder(), req, DefaultMaxBody)
 		de, ok := errors.AsType[*schema.DecodeError](err)
-		if !ok || len(de.Issues) != 1 || de.Issues[0].Message != "EOF" {
-			t.Fatalf("custom EOF suppressed (exact=%v): %v", exact, err)
+		if !ok || len(de.Issues) != 1 || de.Issues[0].Message != want {
+			t.Fatalf("custom EOF suppressed or rewritten (exact=%v): %v, want %q", exact, err, want)
 		}
 	}
 }

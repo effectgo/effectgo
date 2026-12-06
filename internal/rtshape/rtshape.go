@@ -234,7 +234,7 @@ func (b *builder) typ(t types.Type, owner *types.Var, where string) *Type {
 	if isNamed(t, "time", "Time") {
 		return &Type{Go: t, Cat: CatTime, RuleCat: ""}
 	}
-	if isNamed(t, "encoding/json", "RawMessage") {
+	if isRawMessage(t) {
 		return &Type{Go: t, Cat: CatRaw, RuleCat: ""}
 	}
 	if _, ok := t.(*types.TypeParam); ok {
@@ -557,7 +557,7 @@ func RuleNames() string {
 
 // ruleCategory is the category schema rules see for t (rt/schema categoryOf).
 func ruleCategory(t types.Type) string {
-	if isNamed(t, "time", "Time") || isNamed(t, "encoding/json", "RawMessage") {
+	if isNamed(t, "time", "Time") || isRawMessage(t) {
 		return ""
 	}
 	switch u := t.Underlying().(type) {
@@ -611,4 +611,11 @@ func enumConsts(n *types.Named) []*types.Const {
 func isNamed(t types.Type, pkgPath, name string) bool {
 	n, ok := t.(*types.Named)
 	return ok && n.Obj().Pkg() != nil && n.Obj().Pkg().Path() == pkgPath && n.Obj().Name() == name
+}
+
+// isRawMessage reports whether t is json.RawMessage. Go 1.27 builds
+// encoding/json on json/v2, where RawMessage is an alias of jsontext.Value.
+func isRawMessage(t types.Type) bool {
+	t = types.Unalias(t)
+	return isNamed(t, "encoding/json", "RawMessage") || isNamed(t, "encoding/json/jsontext", "Value")
 }
