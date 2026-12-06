@@ -23,7 +23,7 @@ The golangci-lint plugin is another integration; see [Editor integration](../gui
 | `effectgo ./...` | diagnostics of the six analyzers | the driver's diagnostics |
 | `effectgo sig ./...` | `Effect<A, E, R>` for every function | one line per function; exit 3 when it printed any (exit 3 is success here, see [Exit codes](#exit-codes)) |
 | `effectgo openapi [-merge spec.json \| -check spec.json] ./...` | error responses of each route | a fragment (JSON), a merged document (JSON), or a drift report (text) |
-| `effectgo ts [-o FILE] [-name NAME] ./...` | the routes of `rt/web` as a TypeScript client (effect/http-api, effect@4.0.4) | the file on stdout, or in `FILE`; a generation error exits 1 with its position |
+| `effectgo ts [-o FILE] [-name NAME] ./...` | the routes of `rt/web` as a TypeScript client (effect/http-api, effect@4.2.0) | the file on stdout, or in `FILE`; a generation error exits 1 with its position |
 | `effectgo ts -batch FILE` | several clients from one load and one analysis | one file per line of `FILE`; see [ts](#ts) |
 | `effectgo http-gin [-json] [-all] [-mappers] [-fail-on=SEVERITY] [-fail-unresolved] [-coverage=json] ./...` | Gin responses against their error sets | text, or one JSON object per finding; optional machine-readable coverage on stderr |
 | `effectgo http-huma [-json] [-all] [-fail-on=SEVERITY] [-fail-unresolved] [-coverage=json] ./...` | Huma routes whose errors reach HTTP 500 | text, or one JSON object per finding; optional machine-readable coverage on stderr |

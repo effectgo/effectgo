@@ -48,7 +48,7 @@ const hashes = (base, paths) => Object.fromEntries(paths.sort().map((path) => [p
 const generatorFiles = hashes(source, inventory(source));
 const tree = createHash('sha256').update(JSON.stringify(generatorFiles)).digest('hex');
 const lock = {
-  effect: '4.0.4',
+  effect: '4.2.0',
   effectgo_version: version,
   upstream_commit: commit,
   source_tree_sha256: tree,

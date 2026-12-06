@@ -19,7 +19,7 @@ The v0.4.0 binary has no `upgrade` command. The new command verifies release bin
 
 ## Prepare the toolchain
 
-Use Go **1.27.x**, Node.js **22 or newer** with `fetch` and `File`, Python **3**, and npm. Routine documentation checks also require pnpm **10.11.0** (the site uses lockfile version 9 and has no `packageManager` field). Race tests require the Go race detector's supported platform and C toolchain. Keep the committed versions in `examples/web/ts/package.json` and `package-lock.json`: Effect and `@effect/platform-node` **4.0.4**, TypeScript **7.0.2**, and tsx **4.23.15**. A global `tsc` or dependencies installed in another project do not satisfy the gate.
+Use Go **1.27.x**, Node.js **22 or newer** with `fetch` and `File`, Python **3**, and npm. Routine documentation checks also require pnpm **10.11.0** (the site uses lockfile version 9 and has no `packageManager` field). Race tests require the Go race detector's supported platform and C toolchain. Keep the committed versions in `examples/web/ts/package.json` and `package-lock.json`: Effect and `@effect/platform-node` **4.2.0**, TypeScript **7.0.2**, and tsx **4.23.15**. A global `tsc` or dependencies installed in another project do not satisfy the gate.
 
 Install the example's locked dependencies explicitly before checking a candidate:
 
@@ -27,7 +27,7 @@ Install the example's locked dependencies explicitly before checking a candidate
 npm ci --prefix examples/web/ts
 ```
 
-The gate never runs `npm install`, `npx` or a global package install. Missing Node.js/npm, missing or mismatched package metadata, a missing compiler, or lockfile drift produce a nonzero exit with a repair command. Review an intentional dependency update before regenerating its lockfile; Effect remains pinned to 4.0.4.
+The gate never runs `npm install`, `npx` or a global package install. Missing Node.js/npm, missing or mismatched package metadata, a missing compiler, or lockfile drift produce a nonzero exit with a repair command. Review an intentional dependency update before regenerating its lockfile; Effect remains pinned to 4.2.0.
 
 For routine feedback, install the site with `pnpm --dir site install --frozen-lockfile`, then run `bash scripts/check.sh`. This runs the Node tooling tests, Python benchmark parser regression, root Go build/vet, documentation lint, public build and public-output scan. `SITE_URL` defaults to the documented public origin and can be overridden. Pull requests and pushes to `main` run this routine check in `.github/workflows/check.yml`; they do not run the complete analyzer race suite. Keep the full gate below as a separate manual check.
 

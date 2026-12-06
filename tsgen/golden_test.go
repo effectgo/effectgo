@@ -35,8 +35,8 @@ func requireTypeScript(t *testing.T) (node, tsc, nodeModules string) {
 	for _, dependency := range []struct {
 		path, want string
 	}{
-		{filepath.Join(nodeModules, "effect", "package.json"), "4.0.4"},
-		{filepath.Join(nodeModules, "@effect", "platform-node", "package.json"), "4.0.4"},
+		{filepath.Join(nodeModules, "effect", "package.json"), "4.2.0"},
+		{filepath.Join(nodeModules, "@effect", "platform-node", "package.json"), "4.2.0"},
 		{filepath.Join(nodeModules, "typescript", "package.json"), "7.0.2"},
 	} {
 		body, err := os.ReadFile(dependency.path)

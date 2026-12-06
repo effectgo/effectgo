@@ -30,7 +30,7 @@ function json(file) {
 }
 const manifest = json(path.join(root, "package.json"))
 const lock = json(path.join(root, "package-lock.json"))
-for (const [name, version] of Object.entries({effect: "4.0.4", "@effect/platform-node": "4.0.4", typescript: "7.0.2", tsx: "4.23.15"})) {
+for (const [name, version] of Object.entries({effect: "4.2.0", "@effect/platform-node": "4.2.0", typescript: "7.0.2", tsx: "4.23.15"})) {
   const group = name === "typescript" || name === "tsx" ? "devDependencies" : "dependencies"
   if (manifest[group]?.[name] !== version || lock.packages?.[""]?.[group]?.[name] !== version || lock.packages?.["node_modules/" + name]?.version !== version) {
     fail(name + " must be pinned to " + version + " in both package.json and package-lock.json")

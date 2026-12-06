@@ -12,7 +12,7 @@ import (
 )
 
 // Target is the exact Effect version used to validate generated clients.
-const Target = "effect@4.0.4"
+const Target = "effect@4.2.0"
 
 // reserved are the names the generated file itself declares.
 var reserved = map[string]bool{"Api": true, "TransportError": true, "Schema": true, "SchemaGetter": true,

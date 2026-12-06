@@ -24,7 +24,7 @@ type wireCorpusCase struct {
 	Response map[string]any  `json:"response"`
 }
 
-// TestWireCorpus runs one generated Effect 4.0.4 client against the real rt/web router.
+// TestWireCorpus runs one generated Effect 4.2.0 client against the real rt/web router.
 func TestWireCorpus(t *testing.T) {
 	node, tsc, nm := requireTypeScript(t)
 	api, err := generate(t, "testdata/mod", "./ok/wirecorpus")

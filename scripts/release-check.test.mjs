@@ -14,7 +14,7 @@ function candidate(t) {
   copyFileSync(new URL("./release-check.sh", import.meta.url), path.join(root, "scripts/release-check.sh"))
   copyFileSync(new URL("./check-env.sh", import.meta.url), path.join(root, "scripts/check-env.sh"))
   copyFileSync(new URL("./check.sh", import.meta.url), path.join(root, "scripts/check.sh"))
-  const deps = { effect: "4.0.4", "@effect/platform-node": "4.0.4" }
+  const deps = { effect: "4.2.0", "@effect/platform-node": "4.2.0" }
   const dev = { typescript: "7.0.2", tsx: "4.23.15" }
   const manifest = { dependencies: deps, devDependencies: dev }
   const packages = { "": manifest }
@@ -95,7 +95,7 @@ test("release check rejects lock drift and a missing compiler", async t => {
       const env = {}
       if (broken === "lock") writeFileSync(path.join(fixture.ts, "package-lock.json"), "{}")
       if (broken === "compiler") unlinkSync(path.join(fixture.ts, "node_modules/typescript/bin/tsc"))
-      if (broken === "installed version") writeFileSync(path.join(fixture.ts, "node_modules/effect/package.json"), '{"version":"4.0.5"}')
+      if (broken === "installed version") writeFileSync(path.join(fixture.ts, "node_modules/effect/package.json"), '{"version":"4.2.1"}')
       if (broken === "Go version") env.TEST_GO_VERSION = "go1.26.11"
       const result = fixture.run(env)
       assert.notEqual(result.status, 0)

@@ -116,7 +116,7 @@ type ImportInput struct {
 The entire upload, including multipart overhead and trailing bytes, is bounded by `WithMaxBody` (default 1 MiB). Files are buffered in memory without temporary files. Oversized requests return `BodyTooLarge` (413); malformed bodies, missing required files, duplicate parts and unknown parts return `DecodeError` (400) before the handler runs. This is a bounded upload API; streaming large files is outside its scope.
 `web.FormBody()` preserves legacy multipart extraction where unknown parts are discarded and the first declared scalar/file part wins; request-size limits still apply.
 
-`effectgo ts` emits file schemas with `HttpApiSchema.asMultipart()` for Effect `4.0.4`. The generated client's `payload` is a `FormData`: append a `File` or `Blob` with its filename and leave `Content-Type` unset so fetch supplies the boundary. The runtime and generator regressions exercise binary bytes and filenames over HTTP.
+`effectgo ts` emits file schemas with `HttpApiSchema.asMultipart()` for Effect `4.2.0`. The generated client's `payload` is a `FormData`: append a `File` or `Blob` with its filename and leave `Content-Type` unset so fetch supplies the boundary. The runtime and generator regressions exercise binary bytes and filenames over HTTP.
 
 
 ## What the analyzer adds
@@ -161,10 +161,10 @@ export const Api = HttpApi.make("care").add(
 - Path parameters are translated from Go's `{id}` to Effect's `:id`.
 - The file imports `effect/http-api` even where it uses only `Schema`: the `httpApiStatus` annotation type-checks through a module augmentation in `HttpApiSchema.d.ts`, which applies only when that module is in the compilation.
 - It exports `type TransportError = HttpClientError | Schema.SchemaError`, so an exhaustive handler can state what it leaves unhandled.
-- The client needs an `HttpClient` layer: `NodeHttpClient.layerUndici` from `@effect/platform-node` on Node, or the generated `BrowserFetchHttpClient` layer for APIs containing cookie inputs. That layer configures Effect TS `4.0.4` `FetchHttpClient.RequestInit` with `credentials: "include"`; JavaScript cannot set a `Cookie` request header. Other browser or Node transport choices remain caller-controlled.
+- The client needs an `HttpClient` layer: `NodeHttpClient.layerUndici` from `@effect/platform-node` on Node, or the generated `BrowserFetchHttpClient` layer for APIs containing cookie inputs. That layer configures Effect TS `4.2.0` `FetchHttpClient.RequestInit` with `credentials: "include"`; JavaScript cannot set a `Cookie` request header. Other browser or Node transport choices remain caller-controlled.
 - Output is deterministic (sorted, stable names), so it can be committed and diffed in review.
 - API names were checked against `effect@4.0.4` as installed in novastar: `Schema.TaggedError` (not `TaggedErrorClass`) with the status in its annotations argument, as `HttpApiError.BadRequest` does; `Schema.optionalKey`, `Schema.Literals`, `Schema.isPattern`, `Schema.isMaxLength`, `Schema.isGreaterThanOrEqualTo`.
-- The target is exactly `effect@4.0.4`. `effect/http-api` is marked `@stability unstable` in 4.x; compilation of freshly generated mapping fixtures and the external-error HTTP decoder regression use that installed version.
+- The target is exactly `effect@4.2.0`. `effect/http-api` is marked `@stability unstable` in 4.x; compilation of freshly generated mapping fixtures and the external-error HTTP decoder regression use that installed version.
 - `TestBodyModeSchemas` checks native Effect payload encoders with the dependencies installed in `examples/web/ts`. Multipart optional fields accept omission but reject null; arrays require arrays of the declared element type, and file fields require `File` values. JSONBody accepts null, omitted fields and unknown object keys; only its empty-body modes also accept an omitted body. Strict JSON and DELETE payloads keep required fields and validation while optional pointer scalars accept omission or null. `TestGeneratedJSONRequestBoundary` checks freshly generated schemas before JSON serialization and sends their client requests over HTTP. `TestGoldenCompiles` generates the mapping fixtures on each run and compiles that output; no checked-in output snapshot or update flag is used.
 
 ### Mapping rules (decided for M3)
@@ -233,7 +233,7 @@ Decided after the M3c fixes from novastar (2026-10-15):
 
 `web.ProxyResponse[Success, Failure]` keeps a provider's two JSON bodies distinct. With `Status == 0`, the router writes `Body` at the route's default success status. A nonzero status writes `Failure` at that exact status, including nondefault 2xx and nonstandard statuses accepted by `net/http`; it is not reclassified as a successful reply. Failure status equal to the route's default success status, invalid HTTP statuses, and alternative-success metadata are rejected before writing. HEAD, informational responses, 204 and 304 keep their normal bodyless HTTP behavior.
 
-The generator uses `Success` as the strict success schema and emits the named `Failure` schema separately. It does not advertise provider failures as successful alternatives or pretend that an open status set is one constant error status. A client that preserves arbitrary provider replies uses Effect 4.0.4's `responseMode: "response-only"`, checks the actual status, and decodes the default-success body with the generated success schema. Ordinary business preconditions remain typed handler errors. Existing `Response[T]`, file, stream and redirect behavior is unchanged.
+The generator uses `Success` as the strict success schema and emits the named `Failure` schema separately. It does not advertise provider failures as successful alternatives or pretend that an open status set is one constant error status. A client that preserves arbitrary provider replies uses Effect 4.2.0's `responseMode: "response-only"`, checks the actual status, and decodes the default-success body with the generated success schema. Ordinary business preconditions remain typed handler errors. Existing `Response[T]`, file, stream and redirect behavior is unchanged.
 
 
 ## Milestones
