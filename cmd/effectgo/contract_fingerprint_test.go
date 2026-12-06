@@ -25,7 +25,7 @@ func TestContractFingerprintCLI(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	write("go.mod", fmt.Sprintf("module example.com/fingerprint\n\ngo 1.26.0\n\nrequire github.com/effectgo/effectgo/rt v0.0.0\nreplace github.com/effectgo/effectgo/rt => %s\n", filepath.ToSlash(runtimeDir)))
+	write("go.mod", fmt.Sprintf("module example.com/fingerprint\n\ngo 1.27.0\n\nrequire github.com/effectgo/effectgo/rt v0.0.0\nreplace github.com/effectgo/effectgo/rt => %s\n", filepath.ToSlash(runtimeDir)))
 	model := "package dto\ntype Item struct { Name string `json:\"name\"` }\n"
 	write("dto/model.go", model)
 	routes := `package app
@@ -187,7 +187,7 @@ func TestGeneratedClientUnrelatedPackageStableBytes(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	write("go.mod", fmt.Sprintf("module example.com/stable\n\ngo 1.26.0\n\nrequire github.com/effectgo/effectgo/rt v0.0.0\nreplace github.com/effectgo/effectgo/rt => %s\n", filepath.ToSlash(runtimeDir)))
+	write("go.mod", fmt.Sprintf("module example.com/stable\n\ngo 1.27.0\n\nrequire github.com/effectgo/effectgo/rt v0.0.0\nreplace github.com/effectgo/effectgo/rt => %s\n", filepath.ToSlash(runtimeDir)))
 	write("routes.go", `package stable
 import (
  "context"

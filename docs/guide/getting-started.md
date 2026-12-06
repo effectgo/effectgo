@@ -3,7 +3,7 @@ title: Getting started
 description: Install effectgo, run it on a Go module with no configuration, and read what it prints.
 ---
 
-This page takes you from nothing installed to a first diagnostic. It assumes a Go module that builds with Go 1.26.
+This page takes you from nothing installed to a first diagnostic. It assumes a Go module that builds with Go 1.27.
 
 ## Install
 

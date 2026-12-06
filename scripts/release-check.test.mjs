@@ -31,7 +31,7 @@ function candidate(t) {
   writeFileSync(path.join(ts, "node_modules/typescript/bin/tsc"), "")
   symlinkSync("/usr/bin/dirname", path.join(root, "tools/dirname"))
   const commands = {
-    go: `if [ "$*" = 'env GOVERSION' ]; then printf '%s\\n' "\${TEST_GO_VERSION:-go1.26.9}"; exit; fi
+    go: `if [ "$*" = 'env GOVERSION' ]; then printf '%s\\n' "\${TEST_GO_VERSION:-go1.27.4}"; exit; fi
 [ "\${TEST_REQUIRE_STRICT:-1}" = 0 ] || [ "\${EFFECTGO_STRICT_CROSS_LANGUAGE:-}" = 1 ] || exit 98
 printf 'go %s %s\\n' "\${PWD#"$TEST_ROOT"}" "$*" >> "$TEST_LOG"
 printf 'env %s|%s|%s|%s\\n' "$GOMAXPROCS" "$GOMEMLIMIT" "$GOFLAGS" "$GOWORK" >> "$TEST_LOG"
@@ -96,7 +96,7 @@ test("release check rejects lock drift and a missing compiler", async t => {
       if (broken === "lock") writeFileSync(path.join(fixture.ts, "package-lock.json"), "{}")
       if (broken === "compiler") unlinkSync(path.join(fixture.ts, "node_modules/typescript/bin/tsc"))
       if (broken === "installed version") writeFileSync(path.join(fixture.ts, "node_modules/effect/package.json"), '{"version":"4.0.5"}')
-      if (broken === "Go version") env.TEST_GO_VERSION = "go1.27.0"
+      if (broken === "Go version") env.TEST_GO_VERSION = "go1.26.11"
       const result = fixture.run(env)
       assert.notEqual(result.status, 0)
       assert.doesNotMatch(result.output, /all checks passed/)

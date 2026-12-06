@@ -19,7 +19,7 @@ The v0.4.0 binary has no `upgrade` command. The new command verifies release bin
 
 ## Prepare the toolchain
 
-Use Go **1.26.x**, Node.js **22 or newer** with `fetch` and `File`, Python **3**, and npm. Routine documentation checks also require pnpm **10.11.0** (the site uses lockfile version 9 and has no `packageManager` field). Race tests require the Go race detector's supported platform and C toolchain. Keep the committed versions in `examples/web/ts/package.json` and `package-lock.json`: Effect and `@effect/platform-node` **4.0.4**, TypeScript **7.0.2**, and tsx **4.23.15**. A global `tsc` or dependencies installed in another project do not satisfy the gate.
+Use Go **1.27.x**, Node.js **22 or newer** with `fetch` and `File`, Python **3**, and npm. Routine documentation checks also require pnpm **10.11.0** (the site uses lockfile version 9 and has no `packageManager` field). Race tests require the Go race detector's supported platform and C toolchain. Keep the committed versions in `examples/web/ts/package.json` and `package-lock.json`: Effect and `@effect/platform-node` **4.0.4**, TypeScript **7.0.2**, and tsx **4.23.15**. A global `tsc` or dependencies installed in another project do not satisfy the gate.
 
 Install the example's locked dependencies explicitly before checking a candidate:
 

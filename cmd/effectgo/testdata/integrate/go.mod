@@ -3,7 +3,7 @@
 // so the module needs no download.
 module example.com/integrate
 
-go 1.26
+go 1.27.0
 
 require (
 	github.com/danielgtaylor/huma/v2 v2.37.2

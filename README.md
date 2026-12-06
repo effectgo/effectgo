@@ -27,7 +27,7 @@ domain/todo.go:31:6: Normalize is declared //effectgo:pure but has effect time v
 
 ## Install
 
-With Go 1.26 or newer:
+With Go 1.27 or newer:
 
 ```sh
 go install github.com/effectgo/effectgo/cmd/effectgo@v0.5.3

@@ -1,6 +1,6 @@
 module github.com/effectgo/effectgo/examples/todo
 
-go 1.26.5
+go 1.27.0
 
 require (
 	github.com/getkin/kin-openapi v0.142.0

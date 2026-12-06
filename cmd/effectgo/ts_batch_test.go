@@ -111,7 +111,7 @@ func batchModule(t *testing.T) string {
 		t.Fatal(err)
 	}
 	files := map[string]string{
-		"go.mod":     fmt.Sprintf("module example.com/batch\n\ngo 1.26.0\n\nrequire github.com/effectgo/effectgo/rt v0.0.0\nreplace github.com/effectgo/effectgo/rt => %s\nrequire example.com/lib v0.0.0\nreplace example.com/lib => ./lib\n", filepath.ToSlash(runtimeDir)),
+		"go.mod":     fmt.Sprintf("module example.com/batch\n\ngo 1.27.0\n\nrequire github.com/effectgo/effectgo/rt v0.0.0\nreplace github.com/effectgo/effectgo/rt => %s\nrequire example.com/lib v0.0.0\nreplace example.com/lib => ./lib\n", filepath.ToSlash(runtimeDir)),
 		"lib/go.mod": "module example.com/lib\n\ngo 1.26.0\n",
 		"lib/lib.go": "package lib\n\nconst Greeting = \"hi\"\n",
 		"bad/routes.go": `package bad

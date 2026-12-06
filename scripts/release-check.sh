@@ -11,8 +11,8 @@ for tool in go node npm python3; do
   command -v "$tool" >/dev/null 2>&1 || fail "$tool is required; install the documented toolchain first"
 done
 case "$(go env GOVERSION)" in
-  go1.26.*) ;;
-  *) fail "Go 1.26.x is required" ;;
+  go1.27.*) ;;
+  *) fail "Go 1.27.x is required" ;;
 esac
 npm --version >/dev/null
 
