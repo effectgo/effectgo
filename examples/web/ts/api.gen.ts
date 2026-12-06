@@ -2,7 +2,7 @@
 // contract-options: {"version":1,"patterns":["./..."]}
 // source: module github.com/effectgo/effectgo/examples/web; packages: github.com/effectgo/effectgo/examples/web
 // target: effect@4.2.0 (effect/http-api is unstable in 4.x)
-// contract-fingerprint: sha256:3c935516b319bba3ed541d49eff8e345e546ac9975be737500e46aa595125e65
+// contract-fingerprint: sha256:5f03bdca78acf25aa31cd1b17f0989e4dbad1b154a1057c4313f91eee1bcbdeb
 
 import { Schema, SchemaGetter } from "effect"
 import { HttpApi, HttpApiEndpoint, HttpApiGroup } from "effect/http-api"

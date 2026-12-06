@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.6.0 - 2026-12-06
+
+- Build with Go 1.27. Binaries built with Go 1.26 rejected go1.27 sources with "package requires newer Go version go1.27 (application built with go1.26)", so Go 1.27 applications could not generate contracts. The root, `rt` and example modules now require Go 1.27, so `effectgo upgrade` raises a Go 1.26 application's `go` line to 1.27.0.
+- Run effectgo with a Go 1.27 `go` command first on `PATH`. A Go 1.26 `go` command that switches to Go 1.27 through `GOTOOLCHAIN` or the `go.mod` line makes standard-library packages fail to load with "requires go1.27 or later".
+- Recognize `json.RawMessage` on Go 1.27, where `encoding/json` is built on json/v2 and `RawMessage` is an alias of `jsontext.Value`. Without this, generation and schema checks reported `RawMessage` fields as unsupported byte slices.
+- Generated clients target Effect 4.2.0. The source lock's `effect` field and the example client pin `effect` and `@effect/platform-node` 4.2.0. The target is part of the contract fingerprint, so regenerate clients after upgrading.
+- Update golang.org/x/tools to v0.53.0, golang.org/x/mod to v0.43.0 and golang.org/x/sync to v0.25.0.
+
 ## 0.5.3 - 2026-12-04
 
 - `effectgo upgrade` updates an unrenamed effectgo requirement in place. The runtime no longer moves into the last `require` block, the one with the indirect requirements (#30).
