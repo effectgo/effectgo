@@ -2,24 +2,28 @@ package main
 
 import (
 	"bufio"
+	"bytes"
 	"errors"
 	"flag"
 	"fmt"
-	"go/types"
+	"io"
 	"os"
 	"runtime"
 	"runtime/pprof"
 	"strings"
 
 	"golang.org/x/tools/go/analysis"
-	"golang.org/x/tools/go/analysis/checker"
 	"golang.org/x/tools/go/packages"
 
 	"github.com/effectgo/effectgo/directive"
 	"github.com/effectgo/effectgo/effects"
 	"github.com/effectgo/effectgo/errset"
 	"github.com/effectgo/effectgo/exhaustive"
+	"github.com/effectgo/effectgo/internal/cache"
+	"github.com/effectgo/effectgo/internal/fastcheck"
+	"github.com/effectgo/effectgo/internal/fastload"
 	"github.com/effectgo/effectgo/internal/hidden"
+	"github.com/effectgo/effectgo/internal/stubs"
 	"github.com/effectgo/effectgo/mustuse"
 	"github.com/effectgo/effectgo/schematag"
 )
@@ -41,6 +45,7 @@ var (
 	contextLines int
 	cpuProfile   string
 	memProfile   string
+	noCache      bool
 )
 
 // registerStandaloneFlags adds the driver's flags and the analyzers' flags to
@@ -52,6 +57,7 @@ func registerStandaloneFlags() {
 	flag.IntVar(&contextLines, "c", -1, "print this many lines of source context around each diagnostic")
 	flag.StringVar(&cpuProfile, "cpuprofile", "", "write a CPU profile to `file`")
 	flag.StringVar(&memProfile, "memprofile", "", "write a heap profile to `file` after analysis")
+	flag.BoolVar(&noCache, "nocache", false, "disable reading and writing the disk cache")
 	bindAnalyzerFlags(flag.CommandLine)
 	flag.CommandLine.Usage = func() {
 		fmt.Fprintln(flag.CommandLine.Output(), "usage: effectgo [flags] packages")
@@ -130,79 +136,105 @@ func runStandalone(args []string) (exit int) {
 		fmt.Fprintln(os.Stderr, "usage: effectgo [flags] packages   (see effectgo -help)")
 		return 1
 	}
-	cfg := &packages.Config{Mode: packages.LoadAllSyntax | packages.NeedModule | packages.NeedForTest, Tests: includeTests}
-	initial, err := packages.Load(cfg, patterns...)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "effectgo: %v\n", err)
-		return 1
+
+	// Standalone never runs adapters/gin, so skip per-expression SSA DebugRef
+	// and Flow table construction.
+	prevFlows := errset.BuildFlows()
+	errset.SetBuildFlows(false)
+	defer errset.SetBuildFlows(prevFlows)
+
+	// Bypass cache reads/writes when -nocache is set or when profiling is active
+	// so CPU/heap profiles measure real loading and analysis work.
+	cacheDisabled := noCache || cpuProfile != "" || memProfile != ""
+	store := cache.Open(cacheDisabled)
+	toolID := cache.ToolID(store)
+	envID := cache.EnvID()
+	cwd, _ := os.Getwd()
+
+	// Layer 3: whole-run fast-path cache before invoking go list.
+	var runKey string
+	if store.Enabled() && cwd != "" {
+		if _, stubDig, err := stubs.RulesAndDigestFor(cwd); err == nil {
+			runKey = standaloneRunKey(toolID, envID, cwd, stubDig, patterns)
+			if hit, ok := cache.VerifyRun(store, runKey); ok {
+				if len(hit.Stdout) > 0 {
+					_, _ = os.Stdout.Write(hit.Stdout)
+				}
+				if len(hit.Stderr) > 0 {
+					_, _ = os.Stderr.Write(hit.Stderr)
+				}
+				return hit.ExitCode
+			}
+		}
 	}
-	if len(initial) == 0 {
-		fmt.Fprintf(os.Stderr, "effectgo: %v matched no packages\n", patterns)
-		return 1
-	}
-	if n := packages.PrintErrors(initial); n > 0 {
-		exit = 1 // reported, but the analysis still runs, as in the multichecker
-	}
-	graph, err := checker.Analyze(standaloneAnalyzers, analysed(initial), nil)
+
+	// Layer 1 + Layer 2: selective package loader + incremental per-package cache.
+	pl, err := fastcheck.NewPlanner(standaloneAnalyzers, fastcheck.Options{
+		Store:       store,
+		ToolID:      toolID,
+		EnvID:       envID,
+		NeedResults: false,
+	})
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return 1
 	}
+	loaded, err := fastload.Load(fastload.Options{
+		Tests:         includeTests,
+		Store:         store,
+		EnvID:         envID,
+		SkipBody:      pl.SkipBody,
+		AllowRootSkip: true,
+	}, patterns...)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "effectgo: %v\n", err)
+		return 1
+	}
+	initial := loaded.Initial
+	if len(initial) == 0 {
+		fmt.Fprintf(os.Stderr, "effectgo: %v matched no packages\n", patterns)
+		return 1
+	}
+	loadErrs := packages.PrintErrors(initial)
+	if loadErrs > 0 {
+		exit = 1 // reported, but the analysis still runs, as in the multichecker
+	}
+	roots := analysed(initial)
+	graph, err := pl.Analyze(roots, loaded.Meta)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+
+	var outBuf, errBuf bytes.Buffer
+	outW := io.MultiWriter(os.Stdout, &outBuf)
+	errW := io.MultiWriter(os.Stderr, &errBuf)
 	var printErr error
 	if jsonOut {
-		printErr = graph.PrintJSON(os.Stdout)
+		printErr = graph.PrintJSON(outW)
 	} else {
-		printErr = graph.PrintText(os.Stderr, contextLines)
+		printErr = graph.PrintText(errW, contextLines)
 	}
 	if printErr != nil {
 		return 1
 	}
 
-	numErrors, findings := countFindings(graph)
-	var pkgTypes []*types.Package
-	for _, p := range analysed(initial) {
-		pkgTypes = append(pkgTypes, p.Types)
-	}
+	numErrors, findings := graph.CountFindings()
+	pkgTypes := collectPkgTypes(roots)
 	nHidden := hidden.Total("effects", pkgTypes) + hidden.Total("errset", pkgTypes)
-	fmt.Fprintln(os.Stderr, summaryLine(initial, findings, nHidden, includeTests))
+	fmt.Fprintln(errW, summaryLine(initial, findings, nHidden, includeTests))
 
 	switch {
 	case numErrors > 0:
-		return 1
+		exit = 1
 	case !jsonOut && findings > 0:
-		return 3
+		exit = 3
+	}
+
+	if store.Enabled() && runKey != "" && loadErrs == 0 && numErrors == 0 {
+		cache.SaveRun(store, runKey, buildStandaloneManifest(cwd, loaded, outBuf.Bytes(), errBuf.Bytes(), exit))
 	}
 	return exit
-}
-
-// countFindings returns the number of root actions that failed and the number
-// of distinct diagnostics of the roots. Distinct means what the printer shows:
-// the printer drops a diagnostic that has the same position, analyzer and text
-// as an earlier one (a file that belongs to a package and to its test variant).
-func countFindings(graph *checker.Graph) (numErrors, findings int) {
-	type key struct {
-		pos, end, analyzer, msg string
-	}
-	seen := map[key]bool{}
-	for act := range graph.All() {
-		switch {
-		case act.Err != nil:
-			numErrors++
-		case act.IsRoot:
-			for _, d := range act.Diagnostics {
-				k := key{
-					act.Package.Fset.Position(d.Pos).String(),
-					act.Package.Fset.Position(d.End).String(),
-					act.Analyzer.Name, d.Message,
-				}
-				if !seen[k] {
-					seen[k] = true
-					findings++
-				}
-			}
-		}
-	}
-	return numErrors, findings
 }
 
 // analysed returns the packages that the run analyzes as roots: the packages

@@ -26,6 +26,7 @@ import (
 	"golang.org/x/tools/go/types/typeutil"
 
 	"github.com/effectgo/effectgo/errset"
+	"github.com/effectgo/effectgo/internal/goroot"
 	"github.com/effectgo/effectgo/internal/stubs"
 )
 
@@ -131,6 +132,9 @@ func loadRules(pass *analysis.Pass) (rules, error) {
 }
 
 func run(pass *analysis.Pass) (any, error) {
+	if len(pass.Files) == 0 || goroot.PkgIsStd(pass.Fset, pass.Pkg) {
+		return &Result{Module: moduleOf(pass)}, nil
+	}
 	res, _ := pass.ResultOf[errset.Analyzer].(errset.Result)
 	rs, err := loadRules(pass)
 	if err != nil {

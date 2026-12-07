@@ -14,13 +14,13 @@ import (
 	"strings"
 	"testing"
 
-	"golang.org/x/tools/go/analysis/checker"
 	"golang.org/x/tools/go/packages"
 
 	ginhttp "github.com/effectgo/effectgo/adapters/gin"
 	huma "github.com/effectgo/effectgo/adapters/huma"
 	"github.com/effectgo/effectgo/effects"
 	"github.com/effectgo/effectgo/errset"
+	"github.com/effectgo/effectgo/internal/fastcheck"
 	"github.com/effectgo/effectgo/internal/stubs"
 )
 
@@ -70,7 +70,7 @@ func findFunc(t *testing.T, pkg *packages.Package, name string) *ast.FuncDecl {
 }
 
 // rootOf returns the root action of the analyzer for the package whose path ends in suffix.
-func rootOf(t *testing.T, graph *checker.Graph, analyzer string, suffix string) *checker.Action {
+func rootOf(t *testing.T, graph *fastcheck.Graph, analyzer string, suffix string) *fastcheck.Action {
 	t.Helper()
 	for _, act := range graph.Roots {
 		if act.Analyzer.Name == analyzer && strings.HasSuffix(act.Package.PkgPath, suffix) {

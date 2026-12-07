@@ -203,6 +203,7 @@ func standaloneFlagSet() *flag.FlagSet {
 	fs.Int("c", -1, "")
 	fs.String("cpuprofile", "", "")
 	fs.String("memprofile", "", "")
+	fs.Bool("nocache", false, "")
 	fs.String("stubs", "", "")
 	for _, a := range standaloneAnalyzers {
 		a.Flags.VisitAll(func(f *flag.Flag) {

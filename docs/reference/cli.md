@@ -64,8 +64,9 @@ The default CLI lists its accepted flags with `effectgo -h`, `-help` or `--help`
 | `-test` | true | analyze test files too; `-test=false` skips them |
 | `-json` | false | print native driver diagnostics as JSON on stdout; the summary remains on stderr |
 | `-c=N` | `-1` | print `N` lines of source context around diagnostics; the default prints none |
-| `-cpuprofile=file` | empty | record a CPU profile, including package loading and analysis |
-| `-memprofile=file` | empty | write a heap profile after analysis and a garbage collection |
+| `-cpuprofile=file` | empty | record a CPU profile, including package loading and analysis (bypasses cache) |
+| `-memprofile=file` | empty | write a heap profile after analysis and a garbage collection (bypasses cache) |
+| `-nocache` | false | disable reading and writing the on-disk analysis cache (`$EFFECTGO_CACHE=off` also disables it; `$EFFECTGO_CACHE_DIR` overrides its directory) |
 
 The standalone run also accepts the analyzer flags above. Profiles are flushed when the run returns, including when it reports findings or encounters a load, stub or analysis error. A profile creation, start or write error goes to stderr and exits 1. Inspect the files with `go tool pprof`, for example:
 

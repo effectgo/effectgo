@@ -14,9 +14,12 @@ import (
 	"strings"
 
 	"golang.org/x/tools/go/analysis"
-	"golang.org/x/tools/go/analysis/checker"
 	"golang.org/x/tools/go/packages"
 
+	"github.com/effectgo/effectgo/errset"
+	"github.com/effectgo/effectgo/internal/cache"
+	"github.com/effectgo/effectgo/internal/fastcheck"
+	"github.com/effectgo/effectgo/internal/fastload"
 	"github.com/effectgo/effectgo/internal/stubs"
 	"github.com/effectgo/effectgo/openapi"
 )
@@ -80,17 +83,33 @@ func runOpenAPI(args []string) int {
 // collect loads the packages, runs the openapi analyzer on them, and groups the
 // routes into operations. The operations are sorted by path and method.
 func collect(patterns []string) ([]*openapi.Op, []openapi.Route, error) {
-	// NeedModule gives the analysis passes their module, which errset uses to
-	// collapse foreign unexported variants. Tests are off by default.
-	cfg := &packages.Config{Mode: packages.LoadAllSyntax | packages.NeedModule}
-	pkgs, err := packages.Load(cfg, patterns...)
+	prevFlows := errset.BuildFlows()
+	errset.SetBuildFlows(false)
+	defer errset.SetBuildFlows(prevFlows)
+
+	store := cache.Open(false)
+	envID := cache.EnvID()
+	pl, err := fastcheck.NewPlanner([]*analysis.Analyzer{openapi.Analyzer}, fastcheck.Options{
+		Store:       store,
+		EnvID:       envID,
+		NeedResults: true,
+	})
 	if err != nil {
 		return nil, nil, err
 	}
+	loaded, err := fastload.Load(fastload.Options{
+		Store:    store,
+		EnvID:    envID,
+		SkipBody: pl.SkipBody,
+	}, patterns...)
+	if err != nil {
+		return nil, nil, err
+	}
+	pkgs := loaded.Initial
 	if packages.PrintErrors(pkgs) > 0 {
 		return nil, nil, fmt.Errorf("the packages do not load")
 	}
-	graph, err := checker.Analyze([]*analysis.Analyzer{openapi.Analyzer}, pkgs, nil)
+	graph, err := pl.Analyze(pkgs, loaded.Meta)
 	if err != nil {
 		return nil, nil, err
 	}

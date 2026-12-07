@@ -392,20 +392,21 @@ func (act *Action) execOnce() {
 
 	p := act.Package
 	meta := act.allMeta[p]
+	isNonRootStd := meta != nil && meta.IsStd && !meta.IsRoot
 	canUseCache := act.pl.opts.Store.Enabled() && !p.IllTyped && len(p.Errors) == 0 && !(act.IsRoot && act.pl.opts.NeedResults)
-	// Also cannot skip execution if a same-package dependent analyzer needs
-	// this action's Result (e.g. mustuse requires errset.Result on the same
-	// package when mustuse itself is a cache miss).
+	// Do not skip an analyzer with ResultType on non-root stdlib packages
+	// (their Run is a ~100ns fast-path that returns a typed empty Result for
+	// horizontal dependents like adapters/gin and adapters/huma). On non-stdlib
+	// packages, a ResultType analyzer may only skip when p was loaded
+	// export-only (meaning all analyzers on p hit cache).
 	if act.Analyzer.ResultType != nil {
-		// We may still use cache when nobody reads act.Result, which is true
-		// when p was loaded export-only (meaning all analyzers on p hit cache).
-		if meta == nil || !meta.ExportOnly {
+		if isNonRootStd || meta == nil || !meta.ExportOnly {
 			canUseCache = false
 		}
 	}
 
 	var cacheKey string
-	if act.pl.opts.Store.Enabled() && !p.IllTyped && len(p.Errors) == 0 {
+	if act.pl.opts.Store.Enabled() && !p.IllTyped && len(p.Errors) == 0 && !(isNonRootStd && act.Analyzer.ResultType != nil) {
 		cacheKey, _ = act.pl.actionKey(act.Analyzer, p, func(pkg *packages.Package) *fastload.PkgMeta {
 			return act.allMeta[pkg]
 		})

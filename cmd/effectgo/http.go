@@ -16,11 +16,14 @@ import (
 	"sort"
 
 	"golang.org/x/tools/go/analysis"
-	"golang.org/x/tools/go/analysis/checker"
 	"golang.org/x/tools/go/packages"
 
 	ginhttp "github.com/effectgo/effectgo/adapters/gin"
 	huma "github.com/effectgo/effectgo/adapters/huma"
+	"github.com/effectgo/effectgo/errset"
+	"github.com/effectgo/effectgo/internal/cache"
+	"github.com/effectgo/effectgo/internal/fastcheck"
+	"github.com/effectgo/effectgo/internal/fastload"
 	"github.com/effectgo/effectgo/internal/stubs"
 )
 
@@ -107,7 +110,7 @@ func collectHTTP(patterns []string, all bool) ([]httpFinding, httpSummary, error
 }
 
 // collectHTTPFromGraph classifies adapter results without loading packages again.
-func collectHTTPFromGraph(graph *checker.Graph, all bool) ([]httpFinding, httpSummary, error) {
+func collectHTTPFromGraph(graph *fastcheck.Graph, all bool) ([]httpFinding, httpSummary, error) {
 	cwd := mustGetwd()
 	gFindings, gRun, err := ginFromGraph(graph)
 	if err != nil {
@@ -173,21 +176,44 @@ func rankOf(sev string) int {
 // analyzeHTTP loads the packages once and runs the analyzers on them. It fails
 // when the packages do not load or an analyzer fails on a package. The
 // analyzers share one load, so a package is parsed and type-checked once.
-func analyzeHTTP(patterns []string, analyzers ...*analysis.Analyzer) (*checker.Graph, error) {
-	// NeedModule gives the analysis passes their module, which errset uses to
-	// tell project errors from foreign ones. Tests are off, as in standalone runs.
-	cfg := &packages.Config{Mode: packages.LoadAllSyntax | packages.NeedModule}
-	pkgs, err := packages.Load(cfg, patterns...)
+func analyzeHTTP(patterns []string, analyzers ...*analysis.Analyzer) (*fastcheck.Graph, error) {
+	needGinFlows := false
+	for _, a := range analyzers {
+		if a == ginhttp.Analyzer || a == errset.Analyzer {
+			needGinFlows = true
+			break
+		}
+	}
+	prevFlows := errset.BuildFlows()
+	errset.SetBuildFlows(needGinFlows)
+	defer errset.SetBuildFlows(prevFlows)
+
+	store := cache.Open(false)
+	envID := cache.EnvID()
+	pl, err := fastcheck.NewPlanner(analyzers, fastcheck.Options{
+		Store:       store,
+		EnvID:       envID,
+		NeedResults: true,
+	})
 	if err != nil {
 		return nil, err
 	}
+	loaded, err := fastload.Load(fastload.Options{
+		Store:    store,
+		EnvID:    envID,
+		SkipBody: pl.SkipBody,
+	}, patterns...)
+	if err != nil {
+		return nil, err
+	}
+	pkgs := loaded.Initial
 	if len(pkgs) == 0 {
 		return nil, fmt.Errorf("%v matched no packages", patterns)
 	}
 	if packages.PrintErrors(pkgs) > 0 {
 		return nil, fmt.Errorf("the packages do not load")
 	}
-	graph, err := checker.Analyze(analyzers, pkgs, nil)
+	graph, err := pl.Analyze(pkgs, loaded.Meta)
 	if err != nil {
 		return nil, err
 	}

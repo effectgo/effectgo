@@ -14,9 +14,8 @@ import (
 	"path/filepath"
 	"strings"
 
-	"golang.org/x/tools/go/analysis/checker"
-
 	huma "github.com/effectgo/effectgo/adapters/huma"
+	"github.com/effectgo/effectgo/internal/fastcheck"
 	"github.com/effectgo/effectgo/internal/stubs"
 )
 
@@ -88,7 +87,7 @@ func analyzeHuma(patterns []string) ([]*huma.Result, error) {
 
 // humaFromGraph reads the Huma results of an analyzed graph and makes their
 // positions relative to cwd.
-func humaFromGraph(graph *checker.Graph, cwd string) ([]*huma.Result, error) {
+func humaFromGraph(graph *fastcheck.Graph, cwd string) ([]*huma.Result, error) {
 	var out []*huma.Result
 	for _, act := range graph.Roots {
 		if act.Err != nil {

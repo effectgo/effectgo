@@ -82,6 +82,7 @@ func main() {
 		}
 		os.Args = append(os.Args[:1:1], os.Args[2:]...)
 		os.Args = takeEngineFlag(os.Args)
+		errset.SetBuildFlows(false)
 		multichecker.Main(signature.Analyzer)
 		return
 	}
@@ -90,6 +91,7 @@ func main() {
 			fmt.Fprintf(os.Stderr, "effectgo: %v\n", err)
 			os.Exit(1)
 		}
+		errset.SetBuildFlows(false)
 		multichecker.Main(effects.Analyzer, errset.Analyzer, mustuse.Analyzer, exhaustive.Analyzer, schematag.Analyzer, directive.Analyzer)
 		return
 	}

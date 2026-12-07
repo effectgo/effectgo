@@ -135,10 +135,9 @@ func collectContract(patterns []string, all bool, opts *httpOptions) (contractRe
 			continue
 		}
 		for _, diagnostic := range act.Diagnostics {
-			pos := act.Package.Fset.Position(diagnostic.Pos)
 			d := contractDiagnostic{
 				RuleID: act.Analyzer.Name, Analyzer: act.Analyzer.Name, Severity: "error",
-				Position: contractPosition{File: contractFile(pos.Filename, cwd), Line: pos.Line, Column: pos.Column},
+				Position: contractPosition{File: contractFile(diagnostic.Pos.Filename, cwd), Line: diagnostic.Pos.Line, Column: diagnostic.Pos.Column},
 				Message:  diagnostic.Message,
 			}
 			if !seen[d] {

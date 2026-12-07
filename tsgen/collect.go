@@ -4,8 +4,12 @@ import (
 	"fmt"
 
 	"golang.org/x/tools/go/analysis"
-	"golang.org/x/tools/go/analysis/checker"
 	"golang.org/x/tools/go/packages"
+
+	"github.com/effectgo/effectgo/errset"
+	"github.com/effectgo/effectgo/internal/cache"
+	"github.com/effectgo/effectgo/internal/fastcheck"
+	"github.com/effectgo/effectgo/internal/fastload"
 )
 
 // Collected is the output of Collect: the result of each root package, the
@@ -21,11 +25,30 @@ type Collected struct {
 // empty), runs the tsgen analyzer on them, and gathers the results.
 func Collect(dir string, patterns ...string) (Collected, error) {
 	var c Collected
-	cfg := &packages.Config{Mode: packages.LoadAllSyntax | packages.NeedModule, Dir: dir}
-	pkgs, err := packages.Load(cfg, patterns...)
+	prevFlows := errset.BuildFlows()
+	errset.SetBuildFlows(false)
+	defer errset.SetBuildFlows(prevFlows)
+
+	store := cache.Open(false)
+	envID := cache.EnvID()
+	pl, err := fastcheck.NewPlanner([]*analysis.Analyzer{Analyzer}, fastcheck.Options{
+		Store:       store,
+		EnvID:       envID,
+		NeedResults: true,
+	})
 	if err != nil {
 		return c, err
 	}
+	loaded, err := fastload.Load(fastload.Options{
+		Dir:      dir,
+		Store:    store,
+		EnvID:    envID,
+		SkipBody: pl.SkipBody,
+	}, patterns...)
+	if err != nil {
+		return c, err
+	}
+	pkgs := loaded.Initial
 	if packages.PrintErrors(pkgs) > 0 {
 		return c, fmt.Errorf("the packages do not load")
 	}
@@ -33,7 +56,7 @@ func Collect(dir string, patterns ...string) (Collected, error) {
 	if err != nil {
 		return c, err
 	}
-	graph, err := checker.Analyze([]*analysis.Analyzer{Analyzer}, pkgs, nil)
+	graph, err := pl.Analyze(pkgs, loaded.Meta)
 	if err != nil {
 		return c, err
 	}
@@ -47,6 +70,10 @@ func Collect(dir string, patterns ...string) (Collected, error) {
 // dependencies, as Collect's full load does; the module of a result is the
 // module of its first root.
 func CollectEach(dir string, sets [][]string) ([]Collected, error) {
+	prevFlows := errset.BuildFlows()
+	errset.SetBuildFlows(false)
+	defer errset.SetBuildFlows(prevFlows)
+
 	roots := make([][]string, len(sets))
 	var all []string
 	seen := map[string]bool{}
@@ -66,19 +93,34 @@ func CollectEach(dir string, sets [][]string) ([]Collected, error) {
 			}
 		}
 	}
-	cfg := &packages.Config{Mode: packages.LoadAllSyntax | packages.NeedModule, Dir: dir}
-	pkgs, err := packages.Load(cfg, all...)
+	store := cache.Open(false)
+	envID := cache.EnvID()
+	pl, err := fastcheck.NewPlanner([]*analysis.Analyzer{Analyzer}, fastcheck.Options{
+		Store:       store,
+		EnvID:       envID,
+		NeedResults: true,
+	})
 	if err != nil {
 		return nil, err
 	}
+	loaded, err := fastload.Load(fastload.Options{
+		Dir:      dir,
+		Store:    store,
+		EnvID:    envID,
+		SkipBody: pl.SkipBody,
+	}, all...)
+	if err != nil {
+		return nil, err
+	}
+	pkgs := loaded.Initial
 	if packages.PrintErrors(pkgs) > 0 {
 		return nil, fmt.Errorf("the packages do not load")
 	}
-	graph, err := checker.Analyze([]*analysis.Analyzer{Analyzer}, pkgs, nil)
+	graph, err := pl.Analyze(pkgs, loaded.Meta)
 	if err != nil {
 		return nil, err
 	}
-	byPath := map[string]*checker.Action{}
+	byPath := map[string]*fastcheck.Action{}
 	for _, act := range graph.Roots {
 		byPath[act.Package.PkgPath] = act
 	}
@@ -88,7 +130,7 @@ func CollectEach(dir string, sets [][]string) ([]Collected, error) {
 		if c.patterns, err = portablePatterns(dir, set); err != nil {
 			return nil, err
 		}
-		acts := make([]*checker.Action, len(roots[i]))
+		acts := make([]*fastcheck.Action, len(roots[i]))
 		for j, path := range roots[i] {
 			acts[j] = byPath[path]
 		}
@@ -100,7 +142,7 @@ func CollectEach(dir string, sets [][]string) ([]Collected, error) {
 }
 
 // gather reads the analysis of the root packages, in order, into c.
-func (c Collected) gather(roots []*checker.Action) (Collected, error) {
+func (c Collected) gather(roots []*fastcheck.Action) (Collected, error) {
 	for _, act := range roots {
 		if act.Err != nil {
 			return c, fmt.Errorf("%s: %v", act.Package.PkgPath, act.Err)

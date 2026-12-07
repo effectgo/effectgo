@@ -39,6 +39,7 @@ import (
 	"golang.org/x/tools/go/analysis"
 
 	"github.com/effectgo/effectgo/errset"
+	"github.com/effectgo/effectgo/internal/goroot"
 	"github.com/effectgo/effectgo/internal/stubs"
 )
 
@@ -198,6 +199,9 @@ func loadSinks(pass *analysis.Pass) (map[string]sinkRule, error) {
 }
 
 func run(pass *analysis.Pass) (any, error) {
+	if len(pass.Files) == 0 || goroot.PkgIsStd(pass.Fset, pass.Pkg) {
+		return Result{}, nil
+	}
 	sinks, err := loadSinks(pass)
 	if err != nil {
 		return nil, err

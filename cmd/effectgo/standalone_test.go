@@ -274,7 +274,7 @@ func TestStandaloneCPUProfileStartError(t *testing.T) {
 
 	previousFlags, previousStderr := flag.CommandLine, os.Stderr
 	previousTests, previousJSON, previousContext := includeTests, jsonOut, contextLines
-	previousCPU, previousMem := cpuProfile, memProfile
+	previousCPU, previousMem, previousNoCache := cpuProfile, memProfile, noCache
 	stderr, err := os.CreateTemp(t.TempDir(), "stderr")
 	if err != nil {
 		t.Fatal(err)
@@ -282,7 +282,7 @@ func TestStandaloneCPUProfileStartError(t *testing.T) {
 	t.Cleanup(func() {
 		flag.CommandLine, os.Stderr = previousFlags, previousStderr
 		includeTests, jsonOut, contextLines = previousTests, previousJSON, previousContext
-		cpuProfile, memProfile = previousCPU, previousMem
+		cpuProfile, memProfile, noCache = previousCPU, previousMem, previousNoCache
 		if err := stderr.Close(); err != nil {
 			t.Error(err)
 		}

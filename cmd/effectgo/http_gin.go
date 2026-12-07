@@ -16,9 +16,8 @@ import (
 	"sort"
 	"strings"
 
-	"golang.org/x/tools/go/analysis/checker"
-
 	ginhttp "github.com/effectgo/effectgo/adapters/gin"
+	"github.com/effectgo/effectgo/internal/fastcheck"
 	"github.com/effectgo/effectgo/internal/stubs"
 )
 
@@ -123,7 +122,7 @@ func collectGin(patterns []string) ([]ginhttp.Finding, *ginRun, error) {
 }
 
 // ginFromGraph reads the gin results of an analyzed graph (see analyzeHTTP).
-func ginFromGraph(graph *checker.Graph) ([]ginhttp.Finding, *ginRun, error) {
+func ginFromGraph(graph *fastcheck.Graph) ([]ginhttp.Finding, *ginRun, error) {
 	run := &ginRun{mapped: map[string]bool{}, routeOf: map[string]string{}}
 	var findings []ginhttp.Finding
 	for _, act := range graph.Roots {
