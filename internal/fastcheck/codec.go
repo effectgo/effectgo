@@ -7,6 +7,7 @@ import (
 	"go/token"
 	"go/types"
 	"reflect"
+	"strings"
 
 	"golang.org/x/tools/go/analysis"
 	"golang.org/x/tools/go/types/objectpath"
@@ -278,6 +279,13 @@ func hydrateActionCache(
 		}
 		obj, err := objectpath.Object(pkg, cof.Path)
 		if err != nil {
+			// Unexported package-level types that are not reachable from the
+			// package's exported API are omitted by gcexportdata (matching
+			// golang.org/x/tools/internal/facts). Skip them; an unresolved
+			// exported root path indicates cache corruption or mismatch.
+			if !isExportedObjectPath(cof.Path) {
+				continue
+			}
 			return nil, nil, nil, nil, fmt.Errorf("resolving cached fact object %q: %w", cof.Path, err)
 		}
 		ft := reflect.TypeOf(a.FactTypes[cof.TypeIdx])
@@ -299,4 +307,12 @@ func hydrateActionCache(
 		pkgFacts[packageFactKey{pkg: pkg, typ: ft}] = fact
 	}
 	return objFacts, pkgFacts, ca.Diagnostics, ca.HiddenKeys, nil
+}
+
+func isExportedObjectPath(p objectpath.Path) bool {
+	s := string(p)
+	if i := strings.IndexByte(s, '.'); i >= 0 {
+		s = s[:i]
+	}
+	return token.IsExported(s)
 }

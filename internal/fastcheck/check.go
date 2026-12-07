@@ -41,11 +41,13 @@ type Options struct {
 // whether a package can skip body parsing) and Analyze (which executes or
 // replays each action).
 type Planner struct {
-	analyzers []*analysis.Analyzer
-	opts      Options
-	toolID    string
-	envID     string
-	flagKeys  map[*analysis.Analyzer]string
+	analyzers        []*analysis.Analyzer
+	rootAnalyzers    []*analysis.Analyzer // transitive closure of analyzers + Requires for roots
+	nonRootAnalyzers []*analysis.Analyzer // analyzers (and their Requires) that run on non-root deps
+	opts             Options
+	toolID           string
+	envID            string
+	flagKeys         map[*analysis.Analyzer]string
 
 	keyMu      sync.Mutex
 	actionKeys map[actionKeyID]string
@@ -74,31 +76,61 @@ func NewPlanner(analyzers []*analysis.Analyzer, opts Options) (*Planner, error) 
 		envID = cache.EnvID()
 	}
 
-	// Collect transitive closure of required analyzers and precompute flag keys.
+	// Collect transitive closure of required analyzers, precompute flag keys,
+	// and compute the exact sets of analyzers that execute on root vs non-root
+	// packages (mirroring Analyze's mkAction graph construction).
 	flagKeys := map[*analysis.Analyzer]string{}
-	var collect func(a *analysis.Analyzer)
-	collect = func(a *analysis.Analyzer) {
-		if _, ok := flagKeys[a]; ok {
+	var rootAnalyzers []*analysis.Analyzer
+	seenRoot := map[*analysis.Analyzer]bool{}
+	var collectRoot func(a *analysis.Analyzer)
+	collectRoot = func(a *analysis.Analyzer) {
+		if seenRoot[a] {
 			return
 		}
+		seenRoot[a] = true
 		flagKeys[a] = analyzerFlagKey(a)
 		for _, req := range a.Requires {
-			collect(req)
+			collectRoot(req)
 		}
+		rootAnalyzers = append(rootAnalyzers, a)
 	}
 	for _, a := range analyzers {
-		collect(a)
+		collectRoot(a)
+	}
+
+	// An analyzer runs on non-root dependencies iff it has FactTypes (reached
+	// from any root analyzer or its Requires) OR is horizontally Required by
+	// one that runs on non-root dependencies.
+	var nonRootAnalyzers []*analysis.Analyzer
+	seenNonRoot := map[*analysis.Analyzer]bool{}
+	var collectNonRoot func(a *analysis.Analyzer)
+	collectNonRoot = func(a *analysis.Analyzer) {
+		if seenNonRoot[a] {
+			return
+		}
+		seenNonRoot[a] = true
+		for _, req := range a.Requires {
+			collectNonRoot(req)
+		}
+		nonRootAnalyzers = append(nonRootAnalyzers, a)
+	}
+	for _, a := range rootAnalyzers {
+		if len(a.FactTypes) > 0 {
+			collectNonRoot(a)
+		}
 	}
 
 	return &Planner{
-		analyzers:  analyzers,
-		opts:       opts,
-		toolID:     toolID,
-		envID:      envID,
-		flagKeys:   flagKeys,
-		actionKeys: map[actionKeyID]string{},
-		preloaded:  map[actionKeyID]*cachedAction{},
-		stubDigs:   map[string]string{},
+		analyzers:        analyzers,
+		rootAnalyzers:    rootAnalyzers,
+		nonRootAnalyzers: nonRootAnalyzers,
+		opts:             opts,
+		toolID:           toolID,
+		envID:            envID,
+		flagKeys:         flagKeys,
+		actionKeys:       map[actionKeyID]string{},
+		preloaded:        map[actionKeyID]*cachedAction{},
+		stubDigs:         map[string]string{},
 	}, nil
 }
 
@@ -126,31 +158,12 @@ func (pl *Planner) SkipBody(p *packages.Package, metaOf func(*packages.Package) 
 	if meta == nil || (meta.IsRoot && pl.opts.NeedResults) {
 		return false
 	}
-	type checkKey struct {
-		a      *analysis.Analyzer
-		isRoot bool
+	needed := pl.nonRootAnalyzers
+	if meta.IsRoot {
+		needed = pl.rootAnalyzers
 	}
-	checked := map[checkKey]bool{}
-	loaded := map[actionKeyID]*cachedAction{}
-	var need func(a *analysis.Analyzer, isRoot bool) bool
-	need = func(a *analysis.Analyzer, isRoot bool) bool {
-		ck := checkKey{a: a, isRoot: isRoot}
-		if checked[ck] {
-			return true
-		}
-		checked[ck] = true
-		if !isRoot && len(a.FactTypes) == 0 {
-			return true
-		}
-		for _, req := range a.Requires {
-			if !need(req, true) {
-				return false
-			}
-		}
-		id := actionKeyID{a: a, p: p}
-		if _, ok := loaded[id]; ok {
-			return true
-		}
+	loaded := make(map[actionKeyID]*cachedAction, len(needed))
+	for _, a := range needed {
 		key, ok := pl.actionKey(a, p, metaOf)
 		if !ok {
 			return false
@@ -163,13 +176,7 @@ func (pl *Planner) SkipBody(p *packages.Package, metaOf func(*packages.Package) 
 		if err != nil {
 			return false
 		}
-		loaded[id] = ca
-		return true
-	}
-	for _, a := range pl.analyzers {
-		if !need(a, meta.IsRoot) {
-			return false
-		}
+		loaded[actionKeyID{a: a, p: p}] = ca
 	}
 	pl.preloadMu.Lock()
 	for id, ca := range loaded {
@@ -454,6 +461,7 @@ func (act *Action) execOnce() {
 		})
 	}
 
+	var hydrateErr error
 	if canUseCache && cacheKey != "" {
 		ca := act.pl.takePreloaded(act.Analyzer, p)
 		if ca == nil {
@@ -477,6 +485,7 @@ func (act *Action) execOnce() {
 				act.CacheHit = true
 				return
 			}
+			hydrateErr = err
 		}
 	}
 
@@ -484,7 +493,7 @@ func (act *Action) execOnce() {
 	// Syntax/TypesInfo was skipped for caching (it would produce false-clean
 	// zero diagnostics and poison the cache).
 	if meta != nil && meta.ExportOnly && !meta.IsStd {
-		act.Err = fmt.Errorf("cached action unavailable for export-only package %s", p.ID)
+		act.Err = fmt.Errorf("cached action unavailable for export-only package %s (canUseCache=%v key=%v err=%v)", p.ID, canUseCache, cacheKey != "", hydrateErr)
 		return
 	}
 
