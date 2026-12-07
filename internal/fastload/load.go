@@ -59,9 +59,10 @@ type PkgMeta struct {
 	IsRoot     bool
 	IsStd      bool
 	ExportOnly bool
-	SourceHash string // content/stat hash of CompiledGoFiles + GoVersion + ImportMap
-	ExportKey  string // cache key for gcexportdata (includes direct import ExportKeys)
+	SourceHash string                       // content/stat hash of CompiledGoFiles + GoVersion + ImportMap
+	ExportKey  string                       // cache key for gcexportdata (includes direct import ExportKeys)
 	DepOrder   []string
+	FileSnaps  map[string]cache.WatchedFile // pre-analysis snapshots of CompiledGoFiles (non-std)
 }
 
 // Result is returned by Load.
@@ -243,13 +244,23 @@ func (ld *loader) loadOnce(n *pkgNode) {
 		n.meta.SourceHash = hashStdFiles(p)
 	} else {
 		var hash string
-		hash, fileBytes = hashAndReadFiles(p)
+		var snaps map[string]cache.WatchedFile
+		hash, fileBytes, snaps = hashAndReadFiles(p)
 		n.meta.SourceHash = hash
+		n.meta.FileSnaps = snaps
 	}
 	n.meta.ExportKey = ld.computeExportKey(n)
 
+	// Propagate IllTyped BEFORE deciding exportOnly so an ill-typed dependency
+	// never leaves ExportOnly true.
+	for _, path := range n.meta.DepOrder {
+		if dep := p.Imports[path]; dep != nil && dep.IllTyped {
+			p.IllTyped = true
+		}
+	}
+
 	exportOnly := false
-	if len(p.Errors) == 0 && len(p.CompiledGoFiles) > 0 {
+	if !p.IllTyped && len(p.Errors) == 0 && len(p.CompiledGoFiles) > 0 {
 		if !n.meta.IsRoot && n.meta.IsStd {
 			exportOnly = true
 		} else if (!n.meta.IsRoot || ld.opts.AllowRootSkip) && ld.opts.SkipBody != nil && ld.opts.SkipBody(p, ld.metaOf) {
@@ -258,14 +269,7 @@ func (ld *loader) loadOnce(n *pkgNode) {
 	}
 	n.meta.ExportOnly = exportOnly
 
-	// Propagate IllTyped if any dependency failed to type-check.
-	for _, path := range n.meta.DepOrder {
-		if dep := p.Imports[path]; dep != nil && dep.IllTyped {
-			p.IllTyped = true
-		}
-	}
-
-	if exportOnly && !p.IllTyped {
+	if exportOnly {
 		if ld.loadExportOnly(n, fileBytes) {
 			return
 		}
@@ -412,7 +416,7 @@ func (ld *loader) loadFull(n *pkgNode, preRead [][]byte) {
 	typErr := types.NewChecker(tc, ld.fset, p.Types, p.TypesInfo).Files(p.Syntax)
 	<-ld.cpuSem
 
-	if hadParseErr || typErr != nil || len(p.TypeErrors) > 0 {
+	if len(p.Errors) > 0 || hadParseErr || typErr != nil || len(p.TypeErrors) > 0 {
 		p.IllTyped = true
 	}
 
@@ -564,11 +568,13 @@ func hashStdFiles(p *packages.Package) string {
 	return hex.EncodeToString(h.Sum(nil))
 }
 
-func hashAndReadFiles(p *packages.Package) (string, [][]byte) {
+func hashAndReadFiles(p *packages.Package) (string, [][]byte, map[string]cache.WatchedFile) {
 	h := sha256.New()
 	fmt.Fprintf(h, "pkg:%s:%s:%s:%s\n", p.ID, p.PkgPath, p.ForTest, goVersionOf(p))
 	data := make([][]byte, len(p.CompiledGoFiles))
+	snaps := make(map[string]cache.WatchedFile, len(p.CompiledGoFiles))
 	for i, f := range p.CompiledGoFiles {
+		fi, statErr := os.Stat(f)
 		b, err := os.ReadFile(f)
 		if err != nil {
 			fmt.Fprintf(h, "err:%s:%v\n", f, err)
@@ -576,7 +582,74 @@ func hashAndReadFiles(p *packages.Package) (string, [][]byte) {
 		}
 		data[i] = b
 		sum := sha256.Sum256(b)
-		fmt.Fprintf(h, "%s:%x\n", f, sum)
+		hexSum := hex.EncodeToString(sum[:])
+		fmt.Fprintf(h, "%s:%s\n", f, hexSum)
+		if statErr == nil && !fi.IsDir() {
+			snaps[f] = cache.WatchedFile{
+				Path:    f,
+				Size:    int64(len(b)),
+				MtimeNs: fi.ModTime().UnixNano(),
+				SHA256:  hexSum,
+			}
+		}
 	}
-	return hex.EncodeToString(h.Sum(nil)), data
+	return hex.EncodeToString(h.Sum(nil)), data, snaps
+}
+
+// ReloadFull parses and type-checks p from source with full Syntax and
+// TypesInfo, using p's already-loaded direct imports. It is a safety-net
+// fallback when a cached export-only package encounters an unreadable or
+// mismatched action cache entry during analysis.
+func ReloadFull(p *packages.Package) error {
+	if p == nil {
+		return fmt.Errorf("nil package")
+	}
+	if p.Fset == nil {
+		p.Fset = token.NewFileSet()
+	}
+	files := make([]*ast.File, 0, len(p.CompiledGoFiles))
+	for _, filename := range p.CompiledGoFiles {
+		src, err := os.ReadFile(filename)
+		if err != nil {
+			return err
+		}
+		f, err := parser.ParseFile(p.Fset, filename, src, parser.AllErrors|parser.ParseComments|parser.SkipObjectResolution)
+		if err != nil {
+			return err
+		}
+		files = append(files, f)
+	}
+	info := &types.Info{
+		Types:        make(map[ast.Expr]types.TypeAndValue),
+		Defs:         make(map[*ast.Ident]types.Object),
+		Uses:         make(map[*ast.Ident]types.Object),
+		Implicits:    make(map[ast.Node]types.Object),
+		Instances:    make(map[*ast.Ident]types.Instance),
+		Scopes:       make(map[ast.Node]*types.Scope),
+		Selections:   make(map[*ast.SelectorExpr]*types.Selection),
+		FileVersions: make(map[*ast.File]string),
+	}
+	pkg := types.NewPackage(p.PkgPath, p.Name)
+	var firstErr error
+	tc := &types.Config{
+		Importer:    pkgImporter(p),
+		FakeImportC: true,
+		Sizes:       p.TypesSizes,
+		GoVersion:   goVersionOf(p),
+		Error: func(err error) {
+			if firstErr == nil {
+				firstErr = err
+			}
+		},
+	}
+	if err := types.NewChecker(tc, p.Fset, pkg, info).Files(files); err != nil {
+		return err
+	}
+	if firstErr != nil {
+		return firstErr
+	}
+	p.Types = pkg
+	p.Syntax = files
+	p.TypesInfo = info
+	return nil
 }

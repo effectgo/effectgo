@@ -207,3 +207,67 @@ func TestFastCheckIncrementalInvalidationOnEdit(t *testing.T) {
 		t.Fatalf("expected partial cache hits (leaf cached, app re-analyzed), got hits=%d misses=%d", hits3, misses3)
 	}
 }
+
+func TestFastCheckCorruptActionCacheDoesNotDropDiagnostics(t *testing.T) {
+	cacheDir := t.TempDir()
+	store := cache.OpenDir(cacheDir)
+	dir := "../../examples/layers"
+	analyzers := allAnalyzers()
+
+	runOnce := func() string {
+		pl, err := NewPlanner(analyzers, Options{Store: store})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ld, err := fastload.Load(fastload.Options{
+			Dir:           dir,
+			Store:         store,
+			SkipBody:      pl.SkipBody,
+			AllowRootSkip: true,
+		}, "./...")
+		if err != nil {
+			t.Fatal(err)
+		}
+		g, err := pl.Analyze(ld.Initial, ld.Meta)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out bytes.Buffer
+		if err := g.PrintText(&out, -1); err != nil {
+			t.Fatal(err)
+		}
+		return out.String()
+	}
+
+	want := runOnce()
+	if want == "" {
+		t.Fatal("expected diagnostics on examples/layers")
+	}
+
+	// Corrupt every cached action file on disk with truncated garbage.
+	actionsRoot := filepath.Join(cacheDir, actionNamespace)
+	corrupted := 0
+	err := filepath.Walk(actionsRoot, func(path string, info os.FileInfo, err error) error {
+		if err != nil || info.IsDir() {
+			return err
+		}
+		if err := os.WriteFile(path, []byte("corrupt-gob"), 0o644); err != nil {
+			return err
+		}
+		corrupted++
+		return nil
+	})
+	if err != nil || corrupted == 0 {
+		t.Fatalf("expected action cache files to corrupt, corrupted=%d err=%v", corrupted, err)
+	}
+
+	// Next run MUST NOT drop diagnostics, and subsequent run MUST NOT serve poisoned cache.
+	gotAfterCorrupt := runOnce()
+	if gotAfterCorrupt != want {
+		t.Fatalf("corrupt cache dropped/changed diagnostics:\nwant:\n%s\ngot:\n%s", want, gotAfterCorrupt)
+	}
+	gotAfterHeal := runOnce()
+	if gotAfterHeal != want {
+		t.Fatalf("healed cache run changed diagnostics:\nwant:\n%s\ngot:\n%s", want, gotAfterHeal)
+	}
+}

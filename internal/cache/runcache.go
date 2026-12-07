@@ -216,7 +216,7 @@ func isRelevantFile(name string) bool {
 		return true
 	}
 	switch name {
-	case "go.mod", "go.sum", "go.work", "effectgo.stubs":
+	case "go.mod", "go.sum", "go.work", "go.work.sum", "effectgo.stubs", "modules.txt":
 		return true
 	}
 	return false

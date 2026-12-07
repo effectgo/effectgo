@@ -49,6 +49,8 @@ type Planner struct {
 
 	keyMu      sync.Mutex
 	actionKeys map[actionKeyID]string
+	preloadMu  sync.Mutex
+	preloaded  map[actionKeyID]*cachedAction
 	stubDigMu  sync.Mutex
 	stubDigs   map[string]string // dir -> stub digest
 }
@@ -95,6 +97,7 @@ func NewPlanner(analyzers []*analysis.Analyzer, opts Options) (*Planner, error) 
 		envID:      envID,
 		flagKeys:   flagKeys,
 		actionKeys: map[actionKeyID]string{},
+		preloaded:  map[actionKeyID]*cachedAction{},
 		stubDigs:   map[string]string{},
 	}, nil
 }
@@ -112,8 +115,9 @@ func analyzerFlagKey(a *analysis.Analyzer) string {
 }
 
 // SkipBody reports whether package p can be loaded without AST bodies and
-// TypesInfo because every analyzer that needs to run on p already has a valid
-// disk cache entry.
+// TypesInfo because every analyzer that needs to run on p already has a valid,
+// decodable disk cache entry. Valid entries are preloaded in memory so
+// execOnce does not re-read them or race with concurrent cache eviction.
 func (pl *Planner) SkipBody(p *packages.Package, metaOf func(*packages.Package) *fastload.PkgMeta) bool {
 	if !pl.opts.Store.Enabled() || p == nil || p.IllTyped || len(p.Errors) > 0 {
 		return false
@@ -122,13 +126,19 @@ func (pl *Planner) SkipBody(p *packages.Package, metaOf func(*packages.Package) 
 	if meta == nil || (meta.IsRoot && pl.opts.NeedResults) {
 		return false
 	}
-	checked := map[*analysis.Analyzer]bool{}
+	type checkKey struct {
+		a      *analysis.Analyzer
+		isRoot bool
+	}
+	checked := map[checkKey]bool{}
+	loaded := map[actionKeyID]*cachedAction{}
 	var need func(a *analysis.Analyzer, isRoot bool) bool
 	need = func(a *analysis.Analyzer, isRoot bool) bool {
-		if checked[a] {
+		ck := checkKey{a: a, isRoot: isRoot}
+		if checked[ck] {
 			return true
 		}
-		checked[a] = true
+		checked[ck] = true
 		if !isRoot && len(a.FactTypes) == 0 {
 			return true
 		}
@@ -137,23 +147,55 @@ func (pl *Planner) SkipBody(p *packages.Package, metaOf func(*packages.Package) 
 				return false
 			}
 		}
+		id := actionKeyID{a: a, p: p}
+		if _, ok := loaded[id]; ok {
+			return true
+		}
 		key, ok := pl.actionKey(a, p, metaOf)
 		if !ok {
 			return false
 		}
-		return pl.opts.Store.Has(actionNamespace, key)
+		raw, ok := pl.opts.Store.Get(actionNamespace, key)
+		if !ok {
+			return false
+		}
+		ca, err := unmarshalActionCache(a, raw)
+		if err != nil {
+			return false
+		}
+		loaded[id] = ca
+		return true
 	}
 	for _, a := range pl.analyzers {
 		if !need(a, meta.IsRoot) {
 			return false
 		}
 	}
+	pl.preloadMu.Lock()
+	for id, ca := range loaded {
+		pl.preloaded[id] = ca
+	}
+	pl.preloadMu.Unlock()
 	return true
+}
+
+func (pl *Planner) takePreloaded(a *analysis.Analyzer, p *packages.Package) *cachedAction {
+	id := actionKeyID{a: a, p: p}
+	pl.preloadMu.Lock()
+	ca := pl.preloaded[id]
+	delete(pl.preloaded, id)
+	pl.preloadMu.Unlock()
+	return ca
 }
 
 func (pl *Planner) stubDigestForPkg(p *packages.Package) (string, bool) {
 	dir := "."
-	if len(p.CompiledGoFiles) > 0 {
+	// Prefer GoFiles over CompiledGoFiles: for cgo packages, CompiledGoFiles
+	// may point into GOCACHE rather than the module directory where
+	// effectgo.stubs lives.
+	if len(p.GoFiles) > 0 {
+		dir = filepath.Dir(p.GoFiles[0])
+	} else if len(p.CompiledGoFiles) > 0 {
 		dir = filepath.Dir(p.CompiledGoFiles[0])
 	}
 	pl.stubDigMu.Lock()
@@ -275,7 +317,7 @@ type Action struct {
 }
 
 func (act *Action) String() string {
-	return fmt.Sprintf("%s@%s", act.Analyzer.Name, act.Package.PkgPath)
+	return fmt.Sprintf("%s@%s", act.Analyzer.Name, act.Package.ID)
 }
 
 type objectFactKey struct {
@@ -413,8 +455,14 @@ func (act *Action) execOnce() {
 	}
 
 	if canUseCache && cacheKey != "" {
-		if raw, ok := act.pl.opts.Store.Get(actionNamespace, cacheKey); ok {
-			objF, pkgF, diags, hiddenKeys, err := decodeActionCache(act.Analyzer, p.Types, raw)
+		ca := act.pl.takePreloaded(act.Analyzer, p)
+		if ca == nil {
+			if raw, ok := act.pl.opts.Store.Get(actionNamespace, cacheKey); ok {
+				ca, _ = unmarshalActionCache(act.Analyzer, raw)
+			}
+		}
+		if ca != nil {
+			objF, pkgF, diags, hiddenKeys, err := hydrateActionCache(act.Analyzer, p.Types, ca)
 			if err == nil {
 				for k, v := range objF {
 					act.objectFacts[k] = v
@@ -430,6 +478,14 @@ func (act *Action) execOnce() {
 				return
 			}
 		}
+	}
+
+	// Safety guard: never execute an analyzer on a non-stdlib package whose
+	// Syntax/TypesInfo was skipped for caching (it would produce false-clean
+	// zero diagnostics and poison the cache).
+	if meta != nil && meta.ExportOnly && !meta.IsStd {
+		act.Err = fmt.Errorf("cached action unavailable for export-only package %s", p.ID)
+		return
 	}
 
 	if p.IllTyped && !act.Analyzer.RunDespiteErrors {

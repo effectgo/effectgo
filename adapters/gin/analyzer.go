@@ -206,10 +206,11 @@ func run(pass *analysis.Pass) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	errRes, _ := pass.ResultOf[errset.Analyzer].(errset.Result)
 	a := &analyzer{
 		pass:   pass,
 		info:   pass.TypesInfo,
-		errRes: pass.ResultOf[errset.Analyzer].(errset.Result),
+		errRes: errRes,
 		sinks:  sinks,
 		local:  map[*types.Func]*sinkMapperFact{},
 		localS: map[*types.Func]*statusMapperFact{},

@@ -3,6 +3,7 @@ package fastcheck
 import (
 	"bytes"
 	"encoding/gob"
+	"fmt"
 	"go/token"
 	"go/types"
 	"reflect"
@@ -236,10 +237,28 @@ func encodeActionCache(
 	return buf.Bytes(), nil
 }
 
-func decodeActionCache(
+func unmarshalActionCache(a *analysis.Analyzer, raw []byte) (*cachedAction, error) {
+	var ca cachedAction
+	if err := gob.NewDecoder(bytes.NewReader(raw)).Decode(&ca); err != nil {
+		return nil, err
+	}
+	for _, cof := range ca.ObjectFacts {
+		if cof.TypeIdx < 0 || cof.TypeIdx >= len(a.FactTypes) {
+			return nil, fmt.Errorf("invalid object fact type index %d", cof.TypeIdx)
+		}
+	}
+	for _, cpf := range ca.PackageFacts {
+		if cpf.TypeIdx < 0 || cpf.TypeIdx >= len(a.FactTypes) {
+			return nil, fmt.Errorf("invalid package fact type index %d", cpf.TypeIdx)
+		}
+	}
+	return &ca, nil
+}
+
+func hydrateActionCache(
 	a *analysis.Analyzer,
 	pkg *types.Package,
-	raw []byte,
+	ca *cachedAction,
 ) (
 	objFacts map[objectFactKey]analysis.Fact,
 	pkgFacts map[packageFactKey]analysis.Fact,
@@ -247,20 +266,19 @@ func decodeActionCache(
 	hiddenKeys []string,
 	err error,
 ) {
-	var ca cachedAction
-	if err := gob.NewDecoder(bytes.NewReader(raw)).Decode(&ca); err != nil {
-		return nil, nil, nil, nil, err
-	}
 	objFacts = make(map[objectFactKey]analysis.Fact, len(ca.ObjectFacts))
 	pkgFacts = make(map[packageFactKey]analysis.Fact, len(ca.PackageFacts))
 
 	for _, cof := range ca.ObjectFacts {
 		if cof.TypeIdx < 0 || cof.TypeIdx >= len(a.FactTypes) {
-			continue
+			return nil, nil, nil, nil, fmt.Errorf("invalid object fact type index %d", cof.TypeIdx)
+		}
+		if pkg == nil {
+			return nil, nil, nil, nil, fmt.Errorf("nil package for object fact %q", cof.Path)
 		}
 		obj, err := objectpath.Object(pkg, cof.Path)
 		if err != nil {
-			continue
+			return nil, nil, nil, nil, fmt.Errorf("resolving cached fact object %q: %w", cof.Path, err)
 		}
 		ft := reflect.TypeOf(a.FactTypes[cof.TypeIdx])
 		fact, err := decodeFactValue(ft, cof.Data)
@@ -271,7 +289,7 @@ func decodeActionCache(
 	}
 	for _, cpf := range ca.PackageFacts {
 		if cpf.TypeIdx < 0 || cpf.TypeIdx >= len(a.FactTypes) {
-			continue
+			return nil, nil, nil, nil, fmt.Errorf("invalid package fact type index %d", cpf.TypeIdx)
 		}
 		ft := reflect.TypeOf(a.FactTypes[cpf.TypeIdx])
 		fact, err := decodeFactValue(ft, cpf.Data)

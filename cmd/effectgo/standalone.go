@@ -11,6 +11,7 @@ import (
 	"runtime"
 	"runtime/pprof"
 	"strings"
+	"time"
 
 	"golang.org/x/tools/go/analysis"
 	"golang.org/x/tools/go/packages"
@@ -169,6 +170,7 @@ func runStandalone(args []string) (exit int) {
 	}
 
 	// Layer 1 + Layer 2: selective package loader + incremental per-package cache.
+	runStartedAtNs := time.Now().UnixNano()
 	pl, err := fastcheck.NewPlanner(standaloneAnalyzers, fastcheck.Options{
 		Store:       store,
 		ToolID:      toolID,
@@ -232,7 +234,9 @@ func runStandalone(args []string) (exit int) {
 	}
 
 	if store.Enabled() && runKey != "" && loadErrs == 0 && numErrors == 0 {
-		cache.SaveRun(store, runKey, buildStandaloneManifest(cwd, loaded, outBuf.Bytes(), errBuf.Bytes(), exit))
+		if manifest, ok := buildStandaloneManifest(cwd, patterns, runStartedAtNs, loaded, outBuf.Bytes(), errBuf.Bytes(), exit); ok {
+			cache.SaveRun(store, runKey, manifest)
+		}
 	}
 	return exit
 }
