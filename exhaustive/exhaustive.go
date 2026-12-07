@@ -295,7 +295,7 @@ func sealedOf(pass *analysis.Pass, t types.Type, depth int) (name string, vs []v
 	if isNamed {
 		var fact sealedFact
 		if pass.ImportObjectFact(named.Obj(), &fact) {
-			return named.Obj().Name(), lookupVariants(named.Obj().Pkg(), fact.Variants), true
+			return named.Obj().Name(), lookupVariants(pass.Pkg, named.Obj().Pkg(), fact.Variants), true
 		}
 	}
 	iface, isIface := t.Underlying().(*types.Interface)
@@ -329,14 +329,20 @@ func sealedOf(pass *analysis.Pass, t types.Type, depth int) (name string, vs []v
 }
 
 // lookupVariants resolves the variant names of a sealed fact to variantRefs in
-// the scope of the declaring package pkg. A name that does not resolve to a
-// named type is dropped.
-func lookupVariants(pkg *types.Package, names []string) []variantRef {
+// the scope of the declaring package pkg. Unexported variants of another
+// package cannot be named in a switch outside pkg and are skipped, matching
+// go vet / export-data visibility and checkEnumSwitch. A name that does not
+// resolve to a named type is dropped.
+func lookupVariants(currentPkg, pkg *types.Package, names []string) []variantRef {
 	var out []variantRef
 	if pkg == nil {
 		return nil
 	}
+	samePkg := pkg == currentPkg
 	for _, name := range names {
+		if !samePkg && !token.IsExported(name) {
+			continue
+		}
 		tn, ok := pkg.Scope().Lookup(name).(*types.TypeName)
 		if !ok {
 			continue
