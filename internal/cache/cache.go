@@ -93,6 +93,15 @@ func (s *Store) entryPath(namespace, key string) string {
 	return filepath.Join(s.dir, namespace, shard, key)
 }
 
+// Has reports whether an entry for (namespace, key) exists on disk.
+func (s *Store) Has(namespace, key string) bool {
+	if !s.Enabled() || key == "" {
+		return false
+	}
+	fi, err := os.Stat(s.entryPath(namespace, key))
+	return err == nil && !fi.IsDir()
+}
+
 // Get returns the cached bytes for (namespace, key), or (nil, false) on miss
 // or any I/O error.
 func (s *Store) Get(namespace, key string) ([]byte, bool) {

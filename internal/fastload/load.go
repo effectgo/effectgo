@@ -40,13 +40,16 @@ type Options struct {
 	Tests bool
 	Store *cache.Store
 	EnvID string // optional precomputed cache.EnvID()
-	// SkipBody reports whether a non-root package p may be loaded via export
-	// data / signature-only type checking (no Syntax, no TypesInfo). When nil,
-	// only non-root standard-library packages skip bodies.
+	// SkipBody reports whether package p may be loaded via export data /
+	// signature-only type checking (no Syntax, no TypesInfo). When nil, only
+	// non-root standard-library packages skip bodies.
 	//
 	// SkipBody is called after p's direct imports are loaded and p's SourceHash
-	// and ExportKey are populated in Result.Meta[p].
-	SkipBody func(p *packages.Package, meta *PkgMeta) bool
+	// and ExportKey are populated. metaOf returns the PkgMeta of p or any of
+	// its already-loaded transitive dependencies. For root packages it is
+	// called only when AllowRootSkip is true.
+	SkipBody      func(p *packages.Package, metaOf func(*packages.Package) *PkgMeta) bool
+	AllowRootSkip bool
 }
 
 // PkgMeta holds deterministic content fingerprints computed for each package
@@ -198,6 +201,13 @@ func (ld *loader) load(n *pkgNode) {
 	})
 }
 
+func (ld *loader) metaOf(p *packages.Package) *PkgMeta {
+	if n := ld.nodes[p]; n != nil {
+		return n.meta
+	}
+	return nil
+}
+
 func (ld *loader) loadOnce(n *pkgNode) {
 	p := n.pkg
 	p.Fset = ld.fset
@@ -239,10 +249,10 @@ func (ld *loader) loadOnce(n *pkgNode) {
 	n.meta.ExportKey = ld.computeExportKey(n)
 
 	exportOnly := false
-	if !n.meta.IsRoot && len(p.Errors) == 0 && len(p.CompiledGoFiles) > 0 {
-		if n.meta.IsStd {
+	if len(p.Errors) == 0 && len(p.CompiledGoFiles) > 0 {
+		if !n.meta.IsRoot && n.meta.IsStd {
 			exportOnly = true
-		} else if ld.opts.SkipBody != nil && ld.opts.SkipBody(p, n.meta) {
+		} else if (!n.meta.IsRoot || ld.opts.AllowRootSkip) && ld.opts.SkipBody != nil && ld.opts.SkipBody(p, ld.metaOf) {
 			exportOnly = true
 		}
 	}
