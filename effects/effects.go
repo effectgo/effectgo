@@ -29,7 +29,6 @@ import (
 	"github.com/effectgo/effectgo/internal/dirparse"
 	"github.com/effectgo/effectgo/internal/goroot"
 	"github.com/effectgo/effectgo/internal/hidden"
-	"github.com/effectgo/effectgo/internal/stubs"
 )
 
 // Effect names. These are the complete vocabulary accepted by //effectgo:allow
@@ -502,11 +501,7 @@ func run(pass *analysis.Pass) (any, error) {
 		// The result must still have the declared type (Result), not nil.
 		return Result{}, nil
 	}
-	rules, err := stubs.RulesForPass(pass)
-	if err != nil {
-		return nil, err
-	}
-	table, err := loadStubs(rules)
+	table, err := loadStubsForPass(pass)
 	if err != nil {
 		return nil, err
 	}

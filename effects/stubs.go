@@ -4,6 +4,9 @@ import (
 	"fmt"
 	"go/types"
 	"slices"
+	"sync"
+
+	"golang.org/x/tools/go/analysis"
 
 	"github.com/effectgo/effectgo/internal/stubs"
 )
@@ -94,6 +97,28 @@ func loadStubs(rules []stubs.Rule) (*stubTable, error) {
 		t.effects[key] = stubEntry{effs: effs, vias: vias, stores: stores}
 	}
 	return t, nil
+}
+
+type cachedStubTable struct {
+	table *stubTable
+	err   error
+}
+
+var stubTableCache sync.Map // digest string -> cachedStubTable
+
+// loadStubsForPass loads and caches the immutable effects stubTable for pass.
+func loadStubsForPass(pass *analysis.Pass) (*stubTable, error) {
+	rules, digest, err := stubs.RulesAndDigestForPass(pass)
+	if err != nil {
+		return nil, err
+	}
+	if v, ok := stubTableCache.Load(digest); ok {
+		e := v.(cachedStubTable)
+		return e.table, e.err
+	}
+	t, err := loadStubs(rules)
+	stubTableCache.Store(digest, cachedStubTable{table: t, err: err})
+	return t, err
 }
 
 // CheckStubs reports the first error of the effects rules of rules: a

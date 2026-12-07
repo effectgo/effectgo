@@ -156,6 +156,57 @@ func TestShippedFilesParse(t *testing.T) {
 	}
 }
 
+func TestRulesAndDigestCachingAndInvalidation(t *testing.T) {
+	unconfigured(t)
+	dir := newModule(t)
+
+	rules1, digest1, err := RulesAndDigestFor(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rules2, digest2, err := RulesAndDigestFor(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if digest1 == "" || digest1 != digest2 {
+		t.Fatalf("digest mismatch on identical shipped stubs: %q vs %q", digest1, digest2)
+	}
+	if len(rules1) == 0 || len(rules1) != len(rules2) {
+		t.Fatalf("unexpected rule counts: %d vs %d", len(rules1), len(rules2))
+	}
+
+	// Adding a project stub file must change both rules and digest immediately.
+	project := filepath.Join(dir, ProjectFile)
+	if err := os.WriteFile(project, []byte("effects m.F pure\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	rules3, digest3, err := RulesAndDigestFor(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if digest3 == digest1 {
+		t.Fatalf("digest did not change after adding %s", ProjectFile)
+	}
+	if len(rules3) != len(rules1)+1 {
+		t.Fatalf("got %d rules after adding project stub, want %d", len(rules3), len(rules1)+1)
+	}
+
+	// Editing the project stub file in-place (even within the same millisecond) must invalidate.
+	if err := os.WriteFile(project, []byte("effects m.F net\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	rules4, digest4, err := RulesAndDigestFor(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if digest4 == digest3 {
+		t.Fatalf("digest did not change after editing %s", ProjectFile)
+	}
+	if got := rules4[len(rules4)-1].Value; got != "net" {
+		t.Fatalf("edited rule value = %q, want net", got)
+	}
+}
+
 func mustSources(t *testing.T, p string) []Source {
 	t.Helper()
 	srcs, err := Sources(p)

@@ -23,6 +23,7 @@ import (
 	"go/types"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/effectgo/effectgo/internal/stubs"
 )
@@ -99,40 +100,136 @@ func parseStubFile(path string) ([]stubRule, error) {
 	return parseErrorRules(rules)
 }
 
-// loadStubs parses the stub files of this package (see stubs.RulesForPass) and
-// resolves them against this package's import graph.
-func (p *pkgState) loadStubs() error {
-	rules, err := stubs.RulesForPass(p.pass)
-	if err != nil {
-		return err
-	}
+// compiledErrStubs holds the package-independent parsed stub data shared across
+// packages that see the same stub digest. All fields are read-only once built.
+type compiledErrStubs struct {
+	errRules    []stubRule
+	statusRules []statusRule
+	statusFuncs map[string]stubs.StatusValue
+	routeRules  map[string]RouteRule
+	// defaultSets holds the prebuilt identity-variant errSet for each errRule
+	// index when none of its tokens resolve against the package's import graph.
+	defaultSets []errSet
+	defaultKeys []string
+}
+
+type errStubCacheEntry struct {
+	data *compiledErrStubs
+	err  error
+}
+
+var errStubCache sync.Map // stub digest -> errStubCacheEntry
+
+func compileErrStubs(rules []stubs.Rule) (*compiledErrStubs, error) {
 	errRules, err := parseErrorRules(rules)
 	if err != nil {
-		return err
+		return nil, err
 	}
+	statusFuncs := map[string]stubs.StatusValue{}
 	var statusRules []statusRule
-	p.loadStatusFuncs(rules)
 	for _, r := range rules {
-		if r.Verb == stubs.VerbStatus && r.Target.Name == "" {
-			code, _ := strconv.Atoi(r.Value) // checked by internal/stubs
-			statusRules = append(statusRules, statusRule{pkg: r.Target.Pkg, typ: r.Target.Type, code: code})
+		if r.Verb != stubs.VerbStatus {
+			continue
 		}
+		if r.Target.Name == "" {
+			code, _ := strconv.Atoi(r.Value)
+			statusRules = append(statusRules, statusRule{pkg: r.Target.Pkg, typ: r.Target.Type, code: code})
+			continue
+		}
+		v, err := stubs.ParseStatusValue(r.Value)
+		if err != nil {
+			continue
+		}
+		statusFuncs[r.Target.Pkg+"."+r.Target.Name] = v
 	}
-	p.loadStatusStubs(statusRules)
-	p.loadRoutes(rules)
-	p.stubs = map[string]errSet{}
-	for _, r := range errRules {
+	defaultSets := make([]errSet, len(errRules))
+	defaultKeys := make([]string, len(errRules))
+	for i, r := range errRules {
 		set := errSet{}
 		if !r.none {
 			for _, t := range r.tokens {
-				v, err := p.stubVariant(t)
-				if err != nil {
-					return fmt.Errorf("%s:%d: %w", r.file, r.line, err)
+				if t.kind == KindOpaque {
+					set.put(opaqueVariant())
+				} else {
+					set.put(identityVariant(t))
 				}
-				set.put(v)
 			}
 		}
-		p.stubs[p.targetKeyOf(r.target)] = set
+		defaultSets[i] = set
+		t := r.target
+		switch {
+		case t.TypeOnly:
+			defaultKeys[i] = t.Pkg + "." + t.Type
+		case !t.Method:
+			defaultKeys[i] = t.Pkg + "." + t.Name
+		case t.Pkg == "":
+			defaultKeys[i] = t.Type + "." + t.Name
+		default:
+			defaultKeys[i] = t.Pkg + "." + t.Type + "." + t.Name
+		}
+	}
+	return &compiledErrStubs{
+		errRules:    errRules,
+		statusRules: statusRules,
+		statusFuncs: statusFuncs,
+		routeRules:  RouteRules(rules),
+		defaultSets: defaultSets,
+		defaultKeys: defaultKeys,
+	}, nil
+}
+
+// loadStubs parses the stub files of this package (see stubs.RulesForPass) and
+// resolves them against this package's import graph.
+func (p *pkgState) loadStubs() error {
+	rules, digest, err := stubs.RulesAndDigestForPass(p.pass)
+	if err != nil {
+		return err
+	}
+	var cs *compiledErrStubs
+	if v, ok := errStubCache.Load(digest); ok {
+		e := v.(errStubCacheEntry)
+		if e.err != nil {
+			return e.err
+		}
+		cs = e.data
+	} else {
+		cs, err = compileErrStubs(rules)
+		errStubCache.Store(digest, errStubCacheEntry{data: cs, err: err})
+		if err != nil {
+			return err
+		}
+	}
+	p.statusFuncs = cs.statusFuncs
+	p.routeRules = cs.routeRules
+	p.loadStatusStubs(cs.statusRules)
+	p.stubs = make(map[string]errSet, len(cs.errRules))
+	for i, r := range cs.errRules {
+		key := cs.defaultKeys[i]
+		if r.target.Method && r.target.Pkg != "" && p.findPkg(r.target.Pkg) != nil {
+			key = p.targetKeyOf(r.target)
+		}
+		needsResolve := false
+		if !r.none {
+			for _, t := range r.tokens {
+				if t.kind != KindOpaque && p.findPkg(t.pkg) != nil {
+					needsResolve = true
+					break
+				}
+			}
+		}
+		if !needsResolve {
+			p.stubs[key] = cs.defaultSets[i]
+			continue
+		}
+		set := errSet{}
+		for _, t := range r.tokens {
+			v, err := p.stubVariant(t)
+			if err != nil {
+				return fmt.Errorf("%s:%d: %w", r.file, r.line, err)
+			}
+			set.put(v)
+		}
+		p.stubs[key] = set
 	}
 	return nil
 }
