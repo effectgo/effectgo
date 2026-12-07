@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.7.0 - 2026-12-07
+
+- Add a three-layer performance pipeline for standalone and subcommand runs:
+  - **Selective package loading (`internal/fastload`):** replace `packages.LoadAllSyntax` with metadata-only loading and parallel bottom-up `gcexportdata` / signature-only loading (`IgnoreFuncBodies: true`, `TypesInfo: nil`) for standard-library packages and cached dependencies, preserving layout-based stdlib detection without invoking `go tool compile` on fresh `GOCACHE`.
+  - **Per-package incremental fact and diagnostic cache (`internal/cache`, `internal/fastcheck`):** content-addressed disk cache under `os.UserCacheDir()/effectgo` (overridable via `$EFFECTGO_CACHE_DIR`, disabled via `-nocache` or `$EFFECTGO_CACHE=off`; bypassed automatically when `-cpuprofile` or `-memprofile` is active). Unchanged dependencies and local packages replay exported facts, diagnostics, and hidden-duplicate keys without re-parsing or re-analyzing.
+  - **Whole-run fast-path manifest cache for standalone runs:** verifies local module trees, `replace` directories, `vendor/`, `go.work`/`$GOWORK`, stubs, flags, and Go toolchain metadata with a 2-second same-timestamp edit guard and pre-analysis file snapshots, replaying exact output and exit codes without spawning `go list`. On Apple Silicon (Go 1.27.4, 5-sample medians), warm standalone runs drop from 767 ms to 6 ms on `examples/todo` (>120×) and from 823 ms to 6 ms on `effectgo ./...` (>130×), while single-file incremental edits drop to 172 ms and `contract`/`openapi`/`ts` subcommands speed up 4–5×.
+- Cache shipped stub parsing once per process (`sync.OnceValues`), cache project/explicit stub parsing by name and content hash, and share immutable compiled stub tables across packages in `effects` and `errset`.
+- Replace transitive `Scope().Names()` conformance walks in `effects` and `errset` with O(#contracts) lookups via `pass.AllObjectFacts()`, skip stdlib AST walks in `mustuse`, `schematag`, `adapters/gin`, and `adapters/huma`, and add `errset.SetBuildFlows` so non-Gin drivers skip SSA `DebugRef` and `Flow` table construction.
+- Align cross-package sealed-interface variant resolution in `exhaustive` with `go vet` (`gcexportdata`) and `checkEnumSwitch`, skipping unexported variants from other packages that callers cannot name in type switches.
+
 ## 0.6.0 - 2026-12-06
 
 - Build with Go 1.27. Binaries built with Go 1.26 rejected go1.27 sources with "package requires newer Go version go1.27 (application built with go1.26)", so Go 1.27 applications could not generate contracts. The root, `rt` and example modules now require Go 1.27, so `effectgo upgrade` raises a Go 1.26 application's `go` line to 1.27.0.

@@ -131,6 +131,26 @@ go tool pprof -top /path/to/effectgo/bin/effectgo /tmp/effectgo.cpu
 go tool pprof -top -alloc_space /path/to/effectgo/bin/effectgo /tmp/effectgo.heap
 ```
 
+## v0.7.0 three-layer caching and selective loading
+
+v0.7.0 targets the package-loading, stub-parsing, conformance, and repeat-run costs left after v0.4.0:
+
+1. **Cold-path optimizations:** shipped and project stubs are parsed and compiled once per content digest; interface conformance checks in `effects` and `errset` short-circuit in O(#contracts) via `pass.AllObjectFacts()` instead of scanning transitive stdlib scopes; non-Gin drivers disable SSA `DebugRef` and `Flow` table construction (`errset.SetBuildFlows(false)`); and non-root standard-library dependencies load from cached `gcexportdata` or signature-only type checking (`IgnoreFuncBodies: true`, `TypesInfo: nil`) instead of `packages.LoadAllSyntax`, without passing `-export=true` to `go list`.
+2. **Per-package incremental cache (`actions-v1`):** `internal/fastcheck` caches per-`(analyzer, package)` exported facts, resolved diagnostics, and hidden-duplicate keys under `os.UserCacheDir()/effectgo` (override with `$EFFECTGO_CACHE_DIR`; disable with `-nocache` or `$EFFECTGO_CACHE=off`; bypassed automatically when profiling).
+3. **Whole-run fast-path cache (`runs-v1`):** standalone runs verify local module directories, `replace` trees, `vendor/`, `go.work`/`$GOWORK`, stubs, flags, and Go toolchain metadata with pre-analysis file snapshots and a 2-second same-timestamp edit window, replaying exact stdout, stderr, and exit code without spawning `go list`.
+
+Observed on Apple Silicon (darwin/arm64), Go **1.27.4**, comparing the v0.6.0 baseline binary against v0.7.0 (5-sample medians for baseline, warm, and single-file incremental edits; 3-sample median for fresh empty cache):
+
+| Workload | v0.6.0 baseline | v0.7.0 cold | v0.7.0 incremental (1 file) | v0.7.0 warm | Warm speedup |
+|---|---:|---:|---:|---:|---:|
+| `examples/todo` (`./...`) | 767.1 ms | 579.8 ms | 171.6 ms | 6.3 ms | 122.7× |
+| `effectgo` (`./...`) | 822.8 ms | 808.7 ms | 406.8 ms | 5.9 ms | 138.4× |
+| `examples/web` (`./...`) | 509.4 ms | 291.9 ms | — | 6.2 ms | 82.7× |
+| `examples/layers` (`./...`) | 455.4 ms | 259.3 ms | — | 5.9 ms | 77.6× |
+| `benchmarks/corpus` (`./...`) | 233.8 ms | 169.8 ms | — | 5.9 ms | 39.6× |
+
+On `examples/todo` and `examples/web`, subcommands using Layer 1 and Layer 2 (`contract`, `openapi`, `ts`) sped up 4.3×–5.4× on warm runs (819.6 ms → 154.8 ms for `contract`, 845.3 ms → 155.8 ms for `openapi`, 478.4 ms → 111.5 ms for `ts`) with byte-identical output. Cold cumulative heap allocations on `examples/todo` dropped from 1.35 GB to 703 MB. These are workload-specific observations on one workstation, separate from the v0.3.0 Linux/arm64 comparator table above.
+
 
 
 [sa4017]: https://github.com/dominikh/go-tools/blob/v0.8.2/staticcheck/sa4017/sa4017.go
