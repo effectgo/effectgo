@@ -110,7 +110,31 @@ func isTestFile(pass *analysis.Pass, pos token.Pos) bool {
 // exportSealed exports a fact for every sealed interface and enum declared in a
 // non-test file of this package. A type declared in a test file is not sealed
 // for the importers, and its switches are not checked.
+//
+// When pass.Files is empty (for example, a standard-library dependency loaded
+// without AST syntax), sealed interfaces with an unexported marker method are
+// still discovered directly from pass.Pkg.Scope().
 func exportSealed(pass *analysis.Pass) {
+	if len(pass.Files) == 0 {
+		if pass.Pkg == nil {
+			return
+		}
+		scope := pass.Pkg.Scope()
+		for _, name := range scope.Names() {
+			obj, ok := scope.Lookup(name).(*types.TypeName)
+			if !ok || obj.IsAlias() || isTestFile(pass, obj.Pos()) {
+				continue
+			}
+			named, ok := obj.Type().(*types.Named)
+			if !ok {
+				continue
+			}
+			if iface, ok := named.Underlying().(*types.Interface); ok {
+				exportInterface(pass, obj, iface, false)
+			}
+		}
+		return
+	}
 	for _, file := range pass.Files {
 		if isTestFile(pass, file.Pos()) {
 			continue

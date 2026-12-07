@@ -11,6 +11,8 @@ import (
 	"go/ast"
 	"go/token"
 	"go/types"
+
+	"github.com/effectgo/effectgo/internal/goroot"
 )
 
 // ifaceMethod is a contracted method of a named interface.
@@ -114,11 +116,47 @@ func (p *pkgState) contractOf(m *types.Func) ([]Variant, bool) {
 // contractedMethods lists every contracted method of a named interface that is
 // declared in this package or in any transitively imported package.
 func (p *pkgState) contractedMethods() []ifaceMethod {
+	contractPkgs := map[*types.Package]bool{}
+	if len(p.contracts) > 0 {
+		contractPkgs[p.pass.Pkg] = true
+	}
+	for _, of := range p.pass.AllObjectFacts() {
+		if _, ok := of.Fact.(*ContractFact); ok && of.Object.Pkg() != nil {
+			contractPkgs[of.Object.Pkg()] = true
+		}
+	}
+	if len(contractPkgs) == 0 {
+		return nil
+	}
+
+	relCache := map[*types.Package]bool{}
+	var isRelevant func(pkg *types.Package) bool
+	isRelevant = func(pkg *types.Package) bool {
+		if pkg == nil {
+			return false
+		}
+		if v, ok := relCache[pkg]; ok {
+			return v
+		}
+		relCache[pkg] = false
+		if pkg != p.pass.Pkg && goroot.PkgIsStd(p.pass.Fset, pkg) {
+			return false
+		}
+		rel := contractPkgs[pkg]
+		for _, imp := range pkg.Imports() {
+			if isRelevant(imp) {
+				rel = true
+			}
+		}
+		relCache[pkg] = rel
+		return rel
+	}
+
 	var out []ifaceMethod
 	seen := map[*types.Package]bool{}
 	var walk func(pkg *types.Package)
 	walk = func(pkg *types.Package) {
-		if seen[pkg] {
+		if pkg == nil || seen[pkg] || !isRelevant(pkg) {
 			return
 		}
 		seen[pkg] = true
@@ -136,7 +174,7 @@ func (p *pkgState) contractedMethods() []ifaceMethod {
 			if !ok {
 				continue
 			}
-			for i := 0; i < it.NumMethods(); i++ {
+			for i := range it.NumMethods() {
 				m := it.Method(i)
 				if allowed, ok := p.contractOf(m); ok {
 					out = append(out, ifaceMethod{recv: named, iface: it, method: m, allowed: allowed})

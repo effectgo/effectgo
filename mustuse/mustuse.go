@@ -22,6 +22,7 @@ import (
 
 	"github.com/effectgo/effectgo/errset"
 	"github.com/effectgo/effectgo/internal/dirparse"
+	"github.com/effectgo/effectgo/internal/goroot"
 )
 
 // Directive marks a named type as must-use.
@@ -69,6 +70,9 @@ func (*errorFree) AFact()           {}
 func (f *errorFree) String() string { return "errorfree(" + f.Name + ")" }
 
 func run(pass *analysis.Pass) (any, error) {
+	if len(pass.Files) == 0 || goroot.PkgIsStd(pass.Fset, pass.Pkg) {
+		return nil, nil
+	}
 	exportMarkedTypes(pass)
 	checkFuncDirectives(pass)
 	res, _ := pass.ResultOf[errset.Analyzer].(errset.Result)

@@ -41,9 +41,11 @@ func (p *pkgState) buildSSA() (ok bool) {
 	}
 	sp := prog.CreatePackage(p.pass.Pkg, p.pass.Files, p.pass.TypesInfo, true)
 	// Debug mode records a DebugRef for each evaluated expression: the per-use
-	// queries of Flow.Of read them (see useMap). Only this package is lowered
-	// in debug mode.
-	sp.SetDebugMode(true)
+	// queries of Flow.Of read them (see useMap). Only enable it when Flow
+	// tables are requested.
+	if buildFlows.Load() {
+		sp.SetDebugMode(true)
+	}
 	sp.Build()
 	p.ssaProg = prog
 	p.callAt = map[token.Pos]*ast.CallExpr{}

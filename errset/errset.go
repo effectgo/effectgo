@@ -38,6 +38,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"unicode"
 	"unicode/utf8"
 
@@ -227,9 +228,20 @@ var (
 	statusesFlag     bool
 	allFlag          bool // -all: report the callers too (see suppressedVariant)
 	engineFlag       string
+	buildFlows       atomic.Bool
 )
 
+// SetBuildFlows controls whether errset populates Result.Flows (and enables
+// SSA DebugRef generation). It defaults to true for compatibility with callers
+// that query Flow.Of (such as adapters/gin); drivers that do not inspect Flows
+// may disable it to avoid per-expression debug info and flow-table overhead.
+func SetBuildFlows(v bool) { buildFlows.Store(v) }
+
+// BuildFlows reports whether errset builds per-use Flow tables.
+func BuildFlows() bool { return buildFlows.Load() }
+
 func init() {
+	buildFlows.Store(true)
 	Analyzer.Flags.BoolVar(&reportFlag, "report", false, "print the inferred error set of every function with an error result")
 	Analyzer.Flags.BoolVar(&witnessFlag, "witness", false, "print one \"witness of <F>: <variant> via <chain>\" line per variant of the error sets")
 	Analyzer.Flags.BoolVar(&ignoreOpaqueFlag, "ignoreopaque", false, "do not report opaque (\"?\") and fresh (new@) errors in handler checks")
@@ -1462,12 +1474,14 @@ func run(pass *analysis.Pass) (any, error) {
 	}
 
 	flows := map[*ast.FuncDecl]Flow{}
-	for _, u := range p.units {
-		if un := p.ssaUnits[u]; un != nil {
-			flows[u.decl] = Flow{p: p, table: un.flowTable()}
-			continue
+	if buildFlows.Load() {
+		for _, u := range p.units {
+			if un := p.ssaUnits[u]; un != nil {
+				flows[u.decl] = Flow{p: p, table: un.flowTable()}
+				continue
+			}
+			flows[u.decl] = Flow{p: p, c: p.newFlow(u)}
 		}
-		flows[u.decl] = Flow{p: p, c: p.newFlow(u)}
 	}
 	res := Result{Funcs: map[*types.Func]FuncErrors{}, Literals: p.literalSets(), Errmaps: p.errmaps, Flows: flows, Mappers: p.mappers(), NoErrors: p.noErrors(), Statuses: p.statusDecls}
 	for _, u := range p.units {

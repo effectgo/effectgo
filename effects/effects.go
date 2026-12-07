@@ -1564,11 +1564,50 @@ type contractedIface struct {
 // contractedInterfaces walks the current package and its transitive imports
 // and returns every named interface that has a contracted method.
 func (c *checker) contractedInterfaces() []contractedIface {
+	contractPkgs := map[*types.Package]bool{}
+	if len(c.contracts) > 0 {
+		contractPkgs[c.pass.Pkg] = true
+	}
+	for _, of := range c.pass.AllObjectFacts() {
+		if _, ok := of.Fact.(*ContractFact); ok && of.Object.Pkg() != nil {
+			contractPkgs[of.Object.Pkg()] = true
+		}
+	}
+	if len(contractPkgs) == 0 {
+		return nil
+	}
+
+	// Only packages that declare a contract or transitively import one (never
+	// stdlib) can declare an interface with a contracted method.
+	relCache := map[*types.Package]bool{}
+	var isRelevant func(p *types.Package) bool
+	isRelevant = func(p *types.Package) bool {
+		if p == nil {
+			return false
+		}
+		if v, ok := relCache[p]; ok {
+			return v
+		}
+		// Mark false first to guard against unexpected cycles.
+		relCache[p] = false
+		if p != c.pass.Pkg && goroot.PkgIsStd(c.pass.Fset, p) {
+			return false
+		}
+		rel := contractPkgs[p]
+		for _, imp := range p.Imports() {
+			if isRelevant(imp) {
+				rel = true
+			}
+		}
+		relCache[p] = rel
+		return rel
+	}
+
 	var out []contractedIface
 	seen := map[*types.Package]bool{}
 	var visit func(p *types.Package)
 	visit = func(p *types.Package) {
-		if p == nil || seen[p] {
+		if p == nil || seen[p] || !isRelevant(p) {
 			return
 		}
 		seen[p] = true
@@ -1582,7 +1621,7 @@ func (c *checker) contractedInterfaces() []contractedIface {
 			if !ok {
 				continue
 			}
-			for i := 0; i < iface.NumMethods(); i++ {
+			for i := range iface.NumMethods() {
 				if c.contractOf(iface.Method(i)) != nil {
 					out = append(out, contractedIface{tn: tn, iface: iface})
 					break

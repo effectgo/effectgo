@@ -33,6 +33,7 @@ import (
 	"golang.org/x/tools/go/analysis"
 
 	"github.com/effectgo/effectgo/exhaustive"
+	"github.com/effectgo/effectgo/internal/goroot"
 	"github.com/effectgo/effectgo/internal/rtshape"
 )
 
@@ -70,6 +71,9 @@ type checker struct {
 }
 
 func run(pass *analysis.Pass) (any, error) {
+	if len(pass.Files) == 0 || goroot.PkgIsStd(pass.Fset, pass.Pkg) {
+		return nil, nil
+	}
 	for _, tn := range exhaustive.SealedEnums(pass) {
 		pass.ExportObjectFact(tn, &sealedEnumFact{})
 	}
